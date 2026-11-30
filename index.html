@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://apis.google.com https://accounts.google.com; connect-src 'self' https://brasilapi.com.br https://*.googleapis.com https://www.gstatic.com https://apis.google.com https://accounts.google.com; frame-src https://jm-gestao-dea5d.firebaseapp.com https://accounts.google.com https://apis.google.com blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="theme-color" content="#0D1B3E">
+<meta name="theme-color" content="#0F2236">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -355,6 +355,98 @@ dialog::backdrop{background:rgba(10,15,30,.5)}
 .tk-h{margin:14px 0 4px;font-size:13px;color:var(--muted-fg);font-weight:600}
 .tk-sec>h3{margin-bottom:6px}
 @media (max-width:640px){.tk>summary{flex-wrap:wrap}.tk>summary .prog{display:none}.tk-list{padding-left:12px}}
+</style>
+<style id="jm-design-2027">
+/* ===== JM Gestão: design 2027 (camada visual; não altera dados) ===== */
+:root{
+  --bg:#F3F6F9; --card:#FFFFFF; --fg:#0F1E2E; --muted-fg:#5B6B7A; --muted-bg:#EDF1F5;
+  --border:#E0E6ED; --line-strong:#CBD4DE; --primary:#1F5F9E; --primary-fg:#FFFFFF;
+  --accent:#0E8A6D; --destructive:#C8332F; --warning:#B7650B; --info:#1C7FB8;
+  --sb-bg:#0F2236; --sb-fg:#B4C2D1; --sb-accent:rgba(255,255,255,.07); --sb-active:#3CC3A4; --sb-border:rgba(255,255,255,.08);
+  --rec-soft:#E1F3EE; --des:#C8333F; --des-soft:#FBE9EA; --saz-soft:#FBEFD9;
+  --radius:14px; --shadow:0 1px 2px rgba(15,30,46,.05),0 2px 8px -4px rgba(15,30,46,.08);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0A1520; --card:#101E2C; --fg:#E7EEF5; --muted-fg:#93A4B5; --muted-bg:#162838;
+  --border:#203447; --line-strong:#2C455C; --primary:#5AA5E8; --primary-fg:#06182A;
+  --accent:#3CC3A4; --destructive:#F0696A; --warning:#F0A44A; --info:#56B6E8;
+  --sb-bg:#07111B; --sb-fg:#A3B3C4; --sb-accent:rgba(255,255,255,.06); --sb-border:rgba(255,255,255,.06);
+  --rec-soft:#0F3329; --des:#F27A86; --des-soft:#3A1A21; --saz-soft:#3A2A12; --shadow:none;}}
+:root[data-theme="dark"]{
+  --bg:#0A1520; --card:#101E2C; --fg:#E7EEF5; --muted-fg:#93A4B5; --muted-bg:#162838;
+  --border:#203447; --line-strong:#2C455C; --primary:#5AA5E8; --primary-fg:#06182A;
+  --accent:#3CC3A4; --destructive:#F0696A; --warning:#F0A44A; --info:#56B6E8;
+  --sb-bg:#07111B; --sb-fg:#A3B3C4; --sb-accent:rgba(255,255,255,.06); --sb-border:rgba(255,255,255,.06);
+  --rec-soft:#0F3329; --des:#F27A86; --des-soft:#3A1A21; --saz-soft:#3A2A12; --shadow:none;}
+body{font-size:14px;letter-spacing:-.003em}
+/* menu lateral */
+.sb{width:248px;background:var(--sb-bg);border-right:1px solid var(--sb-border)}
+.sb-head{padding:20px 18px 14px}
+.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#3CC3A4,#1F5F9E);color:#fff;font-weight:800;font-size:13px;letter-spacing:-.02em}
+.logo svg{display:none}.logo::after{content:"JM"}
+.sb-head b{font-size:16px;font-weight:700}
+.sb-head small{display:block;font-size:11px;color:var(--sb-fg);opacity:.75;font-weight:500;margin-top:1px}
+.sb>.sb-lbl{display:none}
+.sb nav{gap:1px;padding:0 12px 12px}
+.nav-g{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;font-weight:600;color:color-mix(in srgb,var(--sb-fg) 55%,transparent);padding:14px 10px 5px}
+.nav-g:first-child{padding-top:4px}
+.nav{position:relative;padding:7px 10px;font-size:13.5px;border-radius:8px;color:var(--sb-fg)}
+.nav svg{opacity:.85}
+.nav:hover{background:var(--sb-accent);color:#fff}
+.nav[aria-current="page"]{background:rgba(60,195,164,.12);color:#fff}
+.nav[aria-current="page"]::before{content:"";position:absolute;left:-12px;top:7px;bottom:7px;width:3px;border-radius:0 3px 3px 0;background:var(--sb-active)}
+.nav[aria-current="page"] svg{color:var(--sb-active);opacity:1}
+/* cabeçalho */
+.hdr{height:60px;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px)}
+.crumb b{font-weight:600}
+.qbusca{display:flex;align-items:center;gap:8px;height:36px;min-width:260px;padding:0 10px 0 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--muted-fg);cursor:pointer;font-size:13px}
+.qbusca:hover{border-color:var(--line-strong)}
+.qbusca kbd{margin-left:auto;font:600 11px/1 inherit;border:1px solid var(--border);border-radius:5px;padding:3px 5px;background:var(--card);color:var(--muted-fg)}
+.qnovo{position:relative}
+.qnovo>.btn{height:36px}
+.qmenu{position:absolute;right:0;top:42px;min-width:220px;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 32px -12px rgba(15,30,46,.35);padding:6px;z-index:40}
+.qmenu button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:9px 10px;border-radius:8px;cursor:pointer;text-align:left;font-size:13.5px}
+.qmenu button:hover,.qmenu button:focus-visible{background:var(--muted-bg)}
+.qmenu .sep{height:1px;background:var(--border);margin:4px 2px}
+@media (max-width:900px){.qbusca{min-width:0;width:36px;padding:0;justify-content:center;border:0;background:transparent}.qbusca span,.qbusca kbd{display:none}.qnovo .lbl{display:none}.qnovo>.btn{padding:0 10px}}
+/* página */
+.wrap{padding:28px 28px 40px;max-width:1320px}
+.ph{margin-bottom:22px}
+.ph h1{font-size:26px;font-weight:700;letter-spacing:-.025em}
+.ph p{font-size:14px}
+/* botões e campos */
+.btn{height:36px;border-radius:9px;font-weight:500;box-shadow:0 1px 1px rgba(15,30,46,.04)}
+.btn.primary{box-shadow:0 1px 2px rgba(31,95,158,.25)}
+select,input[type=number],input[type=text],input[type=date],input[type=month],input[type=search],textarea{border-radius:9px;border-color:var(--border)}
+.subtabs,.seg{border-radius:11px;padding:3px;background:var(--muted-bg)}
+.subtabs button,.seg button{border-radius:8px;padding:6px 13px}
+/* cartões e indicadores */
+.kpi{padding:18px 20px;border-radius:var(--radius)}
+.kpi h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.kpi .v{font-size:26px;letter-spacing:-.03em;margin-top:2px}
+.kpi .ic{border-radius:11px}
+.panel{border-radius:var(--radius);padding:20px 22px}
+.panel h3{font-size:15.5px}
+/* tabelas */
+.tscroll{border-radius:var(--radius)}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;font-weight:600;color:var(--muted-fg);background:color-mix(in srgb,var(--muted-bg) 55%,var(--card))}
+thead tr:first-child th{color:var(--muted-fg)}
+th:first-child{background:color-mix(in srgb,var(--muted-bg) 55%,var(--card))}
+td{border-bottom-color:color-mix(in srgb,var(--border) 75%,transparent)}
+tbody tr:hover td{background:color-mix(in srgb,var(--muted-bg) 55%,var(--card))}
+.chip{border-radius:999px;font-weight:600}
+dialog{border-radius:16px}
+/* busca rápida */
+#cmdk{padding:0;border:1px solid var(--border);background:var(--card);color:var(--fg);width:min(620px,calc(100vw - 24px));max-height:min(560px,80vh);box-shadow:0 30px 80px -20px rgba(0,0,0,.45);margin-top:12vh}
+#cmdk::backdrop{background:rgba(8,18,28,.45);backdrop-filter:blur(2px)}
+#cmdk .ck-in{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border)}
+#cmdk .ck-in input{flex:1;border:0;outline:0;background:transparent;height:28px;font-size:16px;padding:0}
+#cmdk .ck-list{overflow:auto;max-height:calc(min(560px,80vh) - 60px);padding:6px}
+#cmdk .ck-g{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-fg);font-weight:600;padding:10px 10px 4px}
+#cmdk .ck-it{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:9px 10px;border-radius:9px;cursor:pointer;text-align:left;font-size:14px;color:var(--fg)}
+#cmdk .ck-it small{margin-left:auto;color:var(--muted-fg);font-size:12px}
+#cmdk .ck-it[aria-selected="true"]{background:color-mix(in srgb,var(--primary) 12%,transparent)}
+#cmdk .ck-vazio{padding:18px 12px;color:var(--muted-fg)}
 </style>
 </head>
 <body>
@@ -6496,6 +6588,88 @@ setTimeout(()=>{try{robEscutar()}catch(e){}},3000);
 }
 
 /* (módulo de Contratos removido em 27/11/2026: contratos passam a ser feitos fora do sistema) */
+
+/* ================= DESIGN 2027: menu agrupado, busca rápida (Ctrl+K) e botão Novo =================
+   Só interface: usa as mesmas telas e funções de sempre, não grava nada por conta própria. */
+const NAV_GRUPOS=[
+  ['Início',['painel','hoje','pend']],
+  ['Financeiro',['mov','fluxo','contas','orc','dre','ind','sim','imp']],
+  ['Clientes',['clientes','fat','svc']],
+  ['Fiscal e rotinas',['obrig','robos','equipe']],
+  ['Sistema',['cfgp','usuarios']]
+];
+const irPara=k=>{S.tab=k;savePrefs();document.querySelector('.app').classList.remove('open');render();window.scrollTo(0,0)};
+if(!EQUIPE){
+  buildNav=function(){
+    const tem=new Map(PAGES),usados=new Set();let h='';
+    const item=k=>`<button class="nav" data-tab="${k}">${ic(k)}<span>${esc(tem.get(k))}</span></button>`;
+    for(const [g,ks] of NAV_GRUPOS){const l=ks.filter(k=>tem.has(k));if(!l.length)continue;l.forEach(k=>usados.add(k));h+=`<div class="nav-g">${g}</div>`+l.map(item).join('')}
+    const resto=PAGES.map(p=>p[0]).filter(k=>!usados.has(k));if(resto.length)h+=`<div class="nav-g">Outros</div>`+resto.map(item).join('');
+    const nav=document.getElementById('nav');nav.innerHTML=h;
+    nav.querySelectorAll('.nav[data-tab]').forEach(b=>b.onclick=()=>irPara(b.dataset.tab));
+  };
+  buildNav();render();
+}
+(()=>{
+  const sh=document.querySelector('.sb-head b');if(sh&&!sh.querySelector('small'))sh.insertAdjacentHTML('beforeend','<small>Contábil e Perícias</small>');
+  const dir=document.getElementById('themeBtn').parentNode;
+  const bq=document.createElement('button');bq.type='button';bq.className='qbusca';bq.setAttribute('aria-label','Buscar cliente, tela ou ação (Ctrl+K)');
+  bq.innerHTML=`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>Buscar cliente, tela ou ação</span><kbd>Ctrl K</kbd>`;
+  dir.insertBefore(bq,dir.firstChild);bq.onclick=()=>abrirBusca();
+  const novoOk=!EQUIPE;const podeTar=typeof PODE_TAR!=='undefined'&&PODE_TAR&&typeof openTarefa==='function';
+  if(novoOk||podeTar){
+    const w=document.createElement('div');w.className='qnovo';
+    w.innerHTML=`<button type="button" class="btn primary" aria-haspopup="menu" aria-expanded="false">${ic('plus')}<span class="lbl">Novo</span></button><div class="qmenu" role="menu" hidden>
+      ${novoOk?`<button role="menuitem" data-q="rec">${ic('dollar')}Nova receita</button><button role="menuitem" data-q="des">${ic('wallet')}Nova despesa</button><button role="menuitem" data-q="cli">${ic('clientes')}Novo cliente</button><div class="sep"></div>`:''}
+      ${podeTar?`<button role="menuitem" data-q="tar">${ic('hoje')}Nova tarefa</button>`:''}</div>`;
+    dir.insertBefore(w,bq.nextSibling);
+    const bt=w.firstElementChild,mn=w.querySelector('.qmenu');
+    const fecha=()=>{mn.hidden=true;bt.setAttribute('aria-expanded','false')};
+    bt.onclick=e=>{e.stopPropagation();mn.hidden=!mn.hidden;bt.setAttribute('aria-expanded',String(!mn.hidden));if(!mn.hidden)mn.querySelector('button')?.focus()};
+    document.addEventListener('click',e=>{if(!w.contains(e.target))fecha()});
+    mn.addEventListener('keydown',e=>{if(e.key==='Escape'){fecha();bt.focus()}});
+    mn.onclick=e=>{const b=e.target.closest('[data-q]');if(!b)return;fecha();novoRapido(b.dataset.q)};
+  }
+})();
+function novoRapido(q){
+  if(q==='rec')openMov(null,false,{tipo:'Receita'});
+  else if(q==='des')openMov(null,false,{tipo:'Despesa'});
+  else if(q==='cli')openCli(null);
+  else if(q==='tar')openTarefa(null);
+}
+/* busca rápida */
+const ckDlg=document.createElement('dialog');ckDlg.id='cmdk';ckDlg.setAttribute('aria-label','Busca rápida');document.body.appendChild(ckDlg);
+function abrirBusca(){
+  const acoes=EQUIPE?(typeof openTarefa==='function'&&PODE_TAR?[['tar','Nova tarefa','hoje']]:[]):[['rec','Nova receita','dollar'],['des','Nova despesa','wallet'],['cli','Novo cliente','clientes'],...(typeof openTarefa==='function'?[['tar','Nova tarefa','hoje']]:[])];
+  let q='',sel=0,itens=[];
+  ckDlg.innerHTML=`<div class="ck-in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input type="text" placeholder="Digite o nome do cliente, uma tela ou uma ação" aria-label="Buscar" autocomplete="off"><kbd style="font-size:11px;border:1px solid var(--border);border-radius:5px;padding:2px 6px;color:var(--muted-fg)">Esc</kbd></div><div class="ck-list" role="listbox"></div>`;
+  const inp=ckDlg.querySelector('input'),lst=ckDlg.querySelector('.ck-list');
+  const n=s=>normDesc(s||'');
+  const draw=()=>{
+    const t=n(q);itens=[];let h='';
+    const telas=PAGES.filter(([k,nm])=>!t||n(nm).includes(t)).slice(0,t?8:20).map(([k,nm])=>({tipo:'tela',k,nm,ic:k}));
+    const cls=t?clientes().filter(c=>n(c.nome).includes(t)||n(c.razao_social).includes(t)||String(c.cpf_cnpj||'').replace(/\D/g,'').includes(q.replace(/\D/g,'')||'§')).slice(0,8).map(c=>({tipo:'cli',id:c.id,nm:c.nome,sub:c.status==='Inativo'?'inativo':(c.regime||''),ic:'clientes'})):[];
+    const acs=acoes.filter(([k,nm])=>!t||n(nm).includes(t)).map(([k,nm,i])=>({tipo:'acao',k,nm,ic:i}));
+    const bloco=(tit,L)=>{if(!L.length)return;h+=`<div class="ck-g">${tit}</div>`;for(const x of L){const i=itens.length;itens.push(x);h+=`<button class="ck-it" role="option" data-i="${i}" aria-selected="${i===sel}">${ic(x.ic)}<span>${esc(x.nm)}</span>${x.sub?`<small>${esc(x.sub)}</small>`:''}</button>`}};
+    bloco('Clientes',cls);bloco('Ações',acs);bloco('Telas',telas);
+    if(sel>=itens.length)sel=Math.max(0,itens.length-1);
+    lst.innerHTML=h||'<div class="ck-vazio">Nada encontrado.</div>';
+    lst.querySelectorAll('.ck-it').forEach(b=>b.setAttribute('aria-selected',String(+b.dataset.i===sel)));
+  };
+  const vai=x=>{if(!x)return;ckDlg.close();
+    if(x.tipo==='tela')irPara(x.k);
+    else if(x.tipo==='acao')novoRapido(x.k);
+    else if(x.tipo==='cli'){if(EQUIPE&&typeof openCliEq==='function')openCliEq(x.id);else openCli(x.id)}};
+  inp.oninput=()=>{q=inp.value;sel=0;draw()};
+  inp.onkeydown=e=>{
+    if(e.key==='ArrowDown'){e.preventDefault();sel=Math.min(itens.length-1,sel+1);draw();lst.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'})}
+    else if(e.key==='ArrowUp'){e.preventDefault();sel=Math.max(0,sel-1);draw();lst.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'})}
+    else if(e.key==='Enter'){e.preventDefault();vai(itens[sel])}};
+  lst.onclick=e=>{const b=e.target.closest('.ck-it');if(b)vai(itens[+b.dataset.i])};
+  ckDlg.onclick=e=>{if(e.target===ckDlg)ckDlg.close()};
+  draw();ckDlg.showModal();inp.focus();
+}
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(ckDlg.open)ckDlg.close();else if(!document.getElementById('dlg').open)abrirBusca()}});
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
