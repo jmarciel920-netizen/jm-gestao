@@ -2550,7 +2550,7 @@ function gerarHonDialog(){
 }
 
 /* ================= CONCILIAÇÃO DE CLIENTES ================= */
-function cliTabs(){const n=semCliente(true).length+duplicados().length+honDiverg().length;return `<div class="bar-tools"><div class="subtabs" role="group" aria-label="Visão"><button data-act="cView" data-v="lista" aria-pressed="${S.cView!=='conc'}">Carteira</button><button data-act="cView" data-v="conc" aria-pressed="${S.cView==='conc'}">Conciliação${n?` <span class="chip fora" style="margin-left:4px">${n}</span>`:''}</button></div></div>`}
+function cliTabs(){const n=semCliente(true).length+duplicados().length+honDiverg().length;return `<div class="bar-tools"><div class="subtabs" role="group" aria-label="Visão"><button data-act="cView" data-v="lista" aria-pressed="${!['conc','ajuste','rent'].includes(S.cView)}">Carteira</button><button data-act="cView" data-v="conc" aria-pressed="${S.cView==='conc'}">Conciliação${n?` <span class="chip fora" style="margin-left:4px">${n}</span>`:''}</button></div></div>`}
 function semCliente(soHon){
   const ign=new Set(cfg().naoCliente||[]),acc=new Map();
   for(const m of allMovs()){
@@ -5622,24 +5622,29 @@ const ajAnoPadrao=()=>Math.max(AJ_PRIMEIRO,nowY+(nowM>=9?1:0));
 function ajCfg(ano){const a=(cfg().ajustes||{})[ano]||{};return{pct:a.pct??10,arred:String(a.arred??5),ind:a.ind||{},aplicado:a.aplicado||null}}
 function ajSalvar(ano,patch){const t={...(cfg().ajustes||{})};t[ano]={...(t[ano]||{}),...patch};setCfg({ajustes:t})}
 function ajArred(v,a){a=+a;return a>0?Math.round(v/a)*a:r2(v)}
+/* mês em que o cliente entrou: campo "desde" do cadastro ou, se faltar, o primeiro lançamento dele */
+function ajEntrada(c){if(c.desde&&c.desde>'2001')return c.desde.slice(0,7);let m='';for(const x of allMovs())if(x.tipo==='Receita'&&clienteDe(x)===c.id&&(!m||x.data<m))m=x.data;return m?m.slice(0,7):''}
 function ajLinhas(ano){
   const A=ajCfg(ano),ref=ano+'-01',desde=ano+'-02';
   return clientes().filter(c=>!ehPropria(c)&&c.status==='Ativo'&&perDe(c)==='mensal'&&ativoEm(c,ref)&&ativoEm(c,desde)&&cliEm(c,ref).honorario>0)
     .map(c=>{
       const e0=cliEm(c,ref),e1=cliEm(c,desde),I=A.ind[c.id]||{};
+      const ent=ajEntrada(c),recente=!!ent&&ent>=(ano-1)+'-11'&&ent<=ano+'-01';
+      const pac=c.reaj_prox&&c.reaj_prox>desde?c.reaj_prox:null;
+      const modo=pac?'pac':I.modo||(I.fora?'nao':recente?'nao':'sim'),auto=!pac&&!I.modo&&!I.fora&&recente;
       const atual=e0.honorario,pct=I.pct??A.pct,fechado=I.fechado??null;
-      const novo=fechado!=null?r2(fechado):ajArred(atual*(1+pct/100),A.arred);
-      const treze=I.treze??!!e1.treze;
+      const novo=modo!=='sim'?atual:fechado!=null?r2(fechado):ajArred(atual*(1+pct/100),A.arred);
+      const treze=modo!=='sim'?!!e1.treze:(I.treze??!!e1.treze);
       const h=(c.historico||[]).find(x=>x.desde===desde&&x.regime);
-      const sit=!h?'pendente':(Math.abs((+h.honorario||0)-novo)<0.005&&!!h.treze===treze)?'aplicado':'diferente';
-      return{c,atual,pct,pctInd:I.pct!=null,fechado,novo,treze,dif:r2(novo-atual),regime:e1.regime||e0.regime||'',sit,noCad:h?+h.honorario||0:null,fora:!!I.fora};
+      const sit=modo!=='sim'?(h&&Math.abs((+h.honorario||0)-atual)>=0.005?'diferente':'sem'):!h?'pendente':(Math.abs((+h.honorario||0)-novo)<0.005&&!!h.treze===treze)?'aplicado':'diferente';
+      return{c,atual,pct,pctInd:I.pct!=null,fechado,novo,treze,dif:r2(novo-atual),regime:e1.regime||e0.regime||'',sit,noCad:h?+h.honorario||0:null,fora:modo!=='sim',modo,auto,ent,pac};
     }).sort((a,b)=>a.c.nome.localeCompare(b.c.nome,'pt-BR'));
 }
 function ajResumo(L){
-  const on=L.filter(x=>!x.fora);const s=k=>r2(on.reduce((a,x)=>a+x[k],0));
+  const on=L.filter(x=>!x.fora);const s=k=>r2(L.reduce((a,x)=>a+x[k],0));
   const antes=s('atual'),depois=s('novo');
-  return{n:on.length,total:L.length,antes,depois,dif:r2(depois-antes),
-    adicional:r2(on.filter(x=>x.treze).reduce((a,x)=>a+x.novo,0)),nAd:on.filter(x=>x.treze).length,
+  return{n:on.length,total:L.length,sem:L.length-on.length,antes,depois,dif:r2(depois-antes),
+    adicional:r2(L.filter(x=>x.treze).reduce((a,x)=>a+x.novo,0)),nAd:L.filter(x=>x.treze).length,
     fechados:on.filter(x=>x.fechado!=null).length,aplicados:on.filter(x=>x.sit==='aplicado').length};
 }
 function vAjuste(){
@@ -5649,21 +5654,21 @@ function vAjuste(){
   const pctFech=R.n?Math.round(R.fechados/R.n*100):0;
   const pend=L.filter(x=>!x.fora&&x.sit!=='aplicado').length;
   const pctTxt=v=>String(v).replace('.',',');
-  const rows=V.map(x=>`<tr${x.fora?' style="opacity:.5"':''}>
-    <td class="l"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-ajsel="${esc(x.c.id)}"${x.fora?'':' checked'} aria-label="Incluir ${esc(x.c.nome)} no ajuste"><span class="lname">${esc(x.c.nome)}</span></label></td>
-    <td class="l muted" style="font-size:12px">${esc(x.regime)}</td>
+  const rows=V.map(x=>`<tr${x.fora?' style="background:var(--muted-bg)"':''}>
+    <td class="l"><span class="lname">${esc(x.c.nome)}</span><div class="muted" style="font-size:11px">${esc(x.regime)}${x.ent?`, desde ${mesAno(x.ent)}`:''}</div></td>
+    <td class="l"><select data-ajmodo="${esc(x.c.id)}" aria-label="Ajuste de ${esc(x.c.nome)}" style="padding:4px 6px;width:165px"><option value="sim"${x.modo==='sim'?' selected':''}>Ajustar</option><option value="nao"${x.modo==='nao'?' selected':''}>${x.auto?'Sem ajuste (novo)':'Sem ajuste'}</option><option value="pac"${x.modo==='pac'?' selected':''}>Pacote até ${mesAno(x.pac||(ano+1)+'-02')}</option></select></td>
     <td>${brl2(x.atual)}</td>
-    <td><input type="text" inputmode="decimal" data-ajpct="${esc(x.c.id)}" value="${x.pctInd?pctTxt(x.pct):''}" placeholder="${pctTxt(A.pct)}" style="width:54px;text-align:right;padding:4px 6px" aria-label="Percentual individual de ${esc(x.c.nome)}"></td>
-    <td><input type="text" inputmode="decimal" data-ajfech="${esc(x.c.id)}" value="${x.fechado!=null?numIn(x.fechado):''}" placeholder="opcional" style="width:80px;text-align:right;padding:4px 6px" aria-label="Valor fechado de ${esc(x.c.nome)}"></td>
-    <td style="text-align:center"><input type="checkbox" data-aj13="${esc(x.c.id)}"${x.treze?' checked':''} aria-label="Cobra 13º: ${esc(x.c.nome)}"></td>
+    <td><input type="text" inputmode="decimal" data-ajpct="${esc(x.c.id)}"${x.fora?' disabled':''} value="${x.pctInd?pctTxt(x.pct):''}" placeholder="${pctTxt(A.pct)}" style="width:54px;text-align:right;padding:4px 6px" aria-label="Percentual individual de ${esc(x.c.nome)}"></td>
+    <td><input type="text" inputmode="decimal" data-ajfech="${esc(x.c.id)}"${x.fora?' disabled':''} value="${x.fechado!=null?numIn(x.fechado):''}" placeholder="opcional" style="width:80px;text-align:right;padding:4px 6px" aria-label="Valor fechado de ${esc(x.c.nome)}"></td>
+    <td style="text-align:center"><input type="checkbox" data-aj13="${esc(x.c.id)}"${x.treze?' checked':''}${x.fora?' disabled':''} aria-label="Cobra 13º: ${esc(x.c.nome)}"></td>
     <td><b>${brl2(x.novo)}</b></td>
     <td class="${x.dif>0?'pos':x.dif<0?'neg':''}" style="white-space:nowrap">${x.dif>=0?'+':'−'}${brl2(Math.abs(x.dif))}${x.atual?`<div class="muted" style="font-size:11px">${pctTxt(Math.round((x.novo/x.atual-1)*1000)/10)}%</div>`:''}</td>
-    <td class="l">${x.sit==='aplicado'?'<span class="chip ok">Gravado</span>':x.sit==='diferente'?`<span class="chip fora" title="O cadastro tem ${brl2(x.noCad)} a partir de ${mesAno(ano+'-02')}">Gravado ${brl2(x.noCad)}</span>`:'<span class="muted">A gravar</span>'}</td>
+    <td class="l">${x.sit==='sem'?'<span class="muted">Mantém</span>':x.sit==='aplicado'?'<span class="chip ok">Gravado</span>':x.sit==='diferente'?`<span class="chip fora" title="O cadastro tem ${brl2(x.noCad)} a partir de ${mesAno(ano+'-02')}">Gravado ${brl2(x.noCad)}</span>`:'<span class="muted">A gravar</span>'}</td>
   </tr>`).join('');
   return ph('Clientes',`Ajuste anual de honorários: novo valor a partir de ${mesAno(ano+'-02')}`,`<select data-act="ajAno" aria-label="Ano do ajuste">${anos.map(a=>`<option value="${a}"${a===ano?' selected':''}>Ajuste ${a}</option>`).join('')}</select><button class="btn primary" data-act="ajAplicar"${R.n?'':' disabled'}>${ic('check')}Aplicar ao cadastro${pend?` (${pend})`:''}</button>`)+cliTabs()+`
   <section class="kpis">
-    ${stat('Carteira antes',brl2(R.antes),`${R.n} cliente(s), valor de ${mesAno(ano+'-01')}`,'dollar','a')}
-    ${stat('Carteira depois',brl2(R.depois),`${R.dif>=0?'+':'−'} ${brl2(Math.abs(R.dif))} por mês${R.antes?` (${pctTxt(Math.round((R.depois/R.antes-1)*1000)/10)}%)`:''}`,'target','p')}
+    ${stat('Carteira antes',brl2(R.antes),`${R.total} cliente(s), valor de ${mesAno(ano+'-01')}`,'dollar','a')}
+    ${stat('Carteira depois',brl2(R.depois),`${R.dif>=0?'+':'−'} ${brl2(Math.abs(R.dif))} por mês${R.antes?` (${pctTxt(Math.round((R.depois/R.antes-1)*1000)/10)}%)`:''}; ${R.n} com ajuste, ${R.sem} sem`,'target','p')}
     ${stat('Adicional previsto',brl2(R.adicional),`dez/${ano}, ${R.nAd} cliente(s) com 13º`,'svc','i')}
     ${stat('Valor fechado',`${pctFech}%`,`${R.fechados} de ${R.n} cliente(s)${R.aplicados?`; ${R.aplicados} já no cadastro`:''}`,'check','a')}
   </section>
@@ -5672,9 +5677,9 @@ function vAjuste(){
     <label>Arredondar para<select data-act="ajArred">${[['0','centavos'],['1','R$ 1'],['5','R$ 5'],['10','R$ 10']].map(([v,n])=>`<option value="${v}"${A.arred===v?' selected':''}>${n}</option>`).join('')}</select></label>
     <label>Buscar cliente<input type="text" data-act="ajQ" value="${esc(S.ajQ||'')}" placeholder="Nome"></label>
   </div>
-  <p class="hint" style="margin:10px 0 0">Novo honorário = valor fechado, se houver; senão o atual mais o % individual (vazio usa o geral), arredondado. ${mesAno(ano+'-01')} continua com o valor antigo. MEI só paga o adicional se "Cobra 13º" estiver marcado.${A.aplicado?` Última aplicação: ${dBR(A.aplicado.em)}, ${A.aplicado.n} cliente(s).`:''}</p></div>
-  <div class="tscroll"><table><thead><tr><th class="l">Cliente (${R.n} de ${R.total})</th><th class="l">Regime</th><th>Atual</th><th>% indiv.</th><th>Valor fechado</th><th>13º</th><th>Novo</th><th>Diferença</th><th class="l">Situação</th></tr></thead><tbody>${rows||`<tr><td colspan="9" class="l muted">${L.length?'Nenhum cliente com esse nome.':'Nenhum cliente ativo com honorário mensal.'}</td></tr>`}</tbody></table></div>
-  <p class="hint" style="margin-top:8px">Ficam de fora: escritório próprio, clientes inativos, cobrança trimestral, semestral, anual, avulsa ou permuta, e quem não tem honorário em ${mesAno(ano+'-01')}. Os valores desta tela ficam na área que só o administrador lê.</p>`;
+  <p class="hint" style="margin:10px 0 0">Novo honorário = valor fechado, se houver; senão o atual mais o % individual (vazio usa o geral), arredondado. ${mesAno(ano+'-01')} continua com o valor antigo. MEI só paga o adicional se "Cobra 13º" estiver marcado. Quem entrou entre ${mesAno((ano-1)+'-11')} e ${mesAno(ano+'-01')} fica sem ajuste automaticamente; "Pacote até" guarda no cadastro o mês do próximo reajuste.${A.aplicado?` Última aplicação: ${dBR(A.aplicado.em)}, ${A.aplicado.n} cliente(s).`:''}</p></div>
+  <div class="tscroll"><table><thead><tr><th class="l">Cliente (${R.total})</th><th class="l">Ajuste</th><th>Atual</th><th>% indiv.</th><th>Valor fechado</th><th>13º</th><th>Novo</th><th>Diferença</th><th class="l">Situação</th></tr></thead><tbody>${rows||`<tr><td colspan="9" class="l muted">${L.length?'Nenhum cliente com esse nome.':'Nenhum cliente ativo com honorário mensal.'}</td></tr>`}</tbody></table></div>
+  <p class="hint" style="margin-top:8px">Não aparecem: escritório próprio, clientes inativos, cobrança trimestral, semestral, anual, avulsa ou permuta, e quem não tem honorário em ${mesAno(ano+'-01')}. Os valores desta tela ficam na área que só o administrador lê.</p>`;
 }
 async function ajAplicar(){
   const ano=+(S.ajAno||ajAnoPadrao()),desde=ano+'-02',L=ajLinhas(ano).filter(x=>!x.fora);
@@ -5724,7 +5729,11 @@ if(!EQUIPE){
     if(t.matches('[data-act="ajAno"]')){S.ajAno=+t.value;render();return}
     if(t.matches('[data-act="ajPct"]')){const n=num(t.value);if(n==null){toast('Informe o percentual');render();return}S._acao='Ajuste anual: percentual geral';ajSalvar(ano,{pct:n});render();return}
     if(t.matches('[data-act="ajArred"]')){S._acao='Ajuste anual: arredondamento';ajSalvar(ano,{arred:+t.value});render();return}
-    if(t.dataset.ajsel){ajInd(t.dataset.ajsel,{fora:!t.checked});render();return}
+    if(t.dataset.ajmodo){const id=t.dataset.ajmodo,c=cliById(id),v=t.value,x=ajLinhas(ano).find(y=>y.c.id===id);if(!c||!x)return;
+      if(v==='pac'){S._acao='Pacote sem reajuste: '+c.nome;c.reaj_prox=(ano+1)+'-02';salvar('cadastros','clientes');ajInd(id,{modo:null,fora:null})}
+      else{if(c.reaj_prox&&c.reaj_prox>ano+'-02'){S._acao='Fim do pacote: '+c.nome;delete c.reaj_prox;salvar('cadastros','clientes')}
+        const rec=!!x.ent&&x.ent>=(ano-1)+'-11'&&x.ent<=ano+'-01';ajInd(id,{fora:null,modo:(v==='nao'&&rec)||(v==='sim'&&!rec)?null:v})}
+      render();return}
     if(t.dataset.ajpct){ajInd(t.dataset.ajpct,{pct:num(t.value)});render();return}
     if(t.dataset.ajfech){ajInd(t.dataset.ajfech,{fechado:num(t.value)});render();return}
     if(t.dataset.aj13){const id=t.dataset.aj13,c=cliById(id),pad=!!cliEm(c,ano+'-02').treze;ajInd(id,{treze:t.checked===pad?null:t.checked});render();return}
