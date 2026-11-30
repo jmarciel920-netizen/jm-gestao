@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://apis.google.com https://accounts.google.com; connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://apis.google.com https://accounts.google.com; frame-src https://jm-gestao-dea5d.firebaseapp.com https://accounts.google.com https://apis.google.com blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://apis.google.com https://accounts.google.com; connect-src 'self' https://brasilapi.com.br https://*.googleapis.com https://www.gstatic.com https://apis.google.com https://accounts.google.com; frame-src https://jm-gestao-dea5d.firebaseapp.com https://accounts.google.com https://apis.google.com blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#0D1B3E">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3992,6 +3992,66 @@ if(!EQUIPE){
     return h};
   main.addEventListener('click',e=>{if(e.target.closest('[data-act="verSug"]'))openSugestoes()});
 }
+/* ================= CONSULTA PERIÓDICA DOS CNPJs NA RECEITA (BrasilAPI, dados públicos) =================
+   Roda no aparelho do dono a cada 15 dias (ou pelo botão em Clientes). Nunca altera o cadastro:
+   só cria sugestões para revisão. Não busca nem guarda CPF de sócios. */
+const CNPJ_DIAS=15;let cnpjRodando=false;
+const cnTitulo=s=>String(s||'').toLowerCase().replace(/(^|\s)(\S)/g,(m,a,b)=>a+b.toUpperCase()).replace(/\s(De|Da|Do|Dos|Das|E)(?=\s)/g,m=>m.toLowerCase());
+const cnNorm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const cnBR=s=>s?String(s).slice(0,10).split('-').reverse().join('/'):'';
+function cnNat(r){const c=String(r.codigo_natureza_juridica||'');if(c==='2135')return r.opcao_pelo_mei?'MEI':'EI';if(c==='2062')return (r.qsa||[]).length===1?'SLU':'LTDA';if(c==='2305')return'EIRELI';if(c==='3999')return'Associação';if(c==='3220')return'Outra';return r.natureza_juridica||''}
+function cnReg(r){if(r.opcao_pelo_mei==null&&r.opcao_pelo_simples==null)return null;return r.opcao_pelo_mei?'MEI':r.opcao_pelo_simples?'Simples Nacional':'Fora do Simples'}
+function cnSit(r){const d=r.descricao_situacao_cadastral||'';return d&&d!=='ATIVA'&&r.data_situacao_cadastral?d+' desde '+cnBR(r.data_situacao_cadastral):d}
+function cnTel(r){const t=String(r.ddd_telefone_1||'').replace(/\D/g,'');if(t.length<10)return'';return `(${t.slice(0,2)}) ${t.length===11?t.slice(2,7)+'-'+t.slice(7):t.slice(2,6)+'-'+t.slice(6)}`}
+const cnEspera=ms=>new Promise(r=>setTimeout(r,ms));
+async function cnBusca(cnpj){for(let t=0;t<3;t++){try{const r=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+cnpj,{credentials:'omit'});
+    if(r.ok)return await r.json();if(r.status===404)return{erro:'não encontrado'};if(r.status!==429&&r.status<500)return{erro:'HTTP '+r.status}}catch(e){}
+  await cnEspera(8000)}return{erro:'sem resposta'}}
+async function consultarCnpjs(manual){
+  if(EQUIPE||cnpjRodando||!finOk())return;cnpjRodando=true;
+  try{
+    const hoje=todayISO,fonte='Receita Federal (BrasilAPI) em '+cnBR(hoje);
+    // a lista é relida a cada uso: o banco pode atualizar S.cad enquanto a consulta roda
+    const atuais=()=>(S.cad.sugestoes&&S.cad.sugestoes.itens)||[],novos=[];
+    const chave=(campo,v)=>campo==='socios'?JSON.stringify((v||[]).map(x=>cnNorm(x.nome)).sort()):JSON.stringify(v);
+    const pend=(cid,campo,novo)=>[...atuais(),...novos].some(s=>!s.decisao&&s.cliente_id===cid&&s.campo===campo&&chave(campo,s.novo)===chave(campo,novo));
+    const alvo=clientes().filter(c=>String(c.cpf_cnpj||'').replace(/\D/g,'').length===14);
+    const pre='q'+hoje.replace(/-/g,'')+'-';let seq=atuais().filter(s=>String(s.id).startsWith(pre)).length,n=0,cons=0;const falhas=[],comMud=new Set();
+    if(manual)toast(`Conferindo ${alvo.length} CNPJs na Receita. Leva uns ${Math.ceil(alvo.length*1.7/60)} min; pode continuar usando o sistema.`,6000);
+    for(const c of alvo){
+      const d=String(c.cpf_cnpj).replace(/\D/g,''),r=await cnBusca(d);await cnEspera(1500);
+      if(!r||r.erro){falhas.push(c.nome+' ('+(r&&r.erro||'erro')+')');continue}cons++;
+      const add=(campo,novo,obs)=>{if(pend(c.id,campo,novo))return;novos.push({id:pre+(++seq),cliente_id:c.id,campo,novo,conf:'alta',fonte,obs:'CNPJ '+fmtDoc(d)+(obs||'')});n++;comMud.add(c.nome)};
+      const ativa=(r.descricao_situacao_cadastral||'')==='ATIVA';
+      if(r.razao_social&&r.razao_social!==c.razao_social&&(c.razao_social||!pend(c.id,'razao_social',r.razao_social)))add('razao_social',r.razao_social,c.razao_social?'. Antes: '+c.razao_social:'');
+      const nat=cnNat(r);if(ativa&&nat&&nat!==c.natureza)add('natureza',nat,c.natureza?'. Antes: '+c.natureza:'');
+      const reg=cnReg(r),lpFora=reg==='Fora do Simples'&&c.regime==='Lucro Presumido';
+      if(ativa&&reg&&((c.regime_rf&&reg!==c.regime_rf)||(!c.regime_rf&&reg!==c.regime&&!lpFora))){
+        let o=c.regime_rf?'. Antes: '+c.regime_rf:'';if(reg!==c.regime&&!lpFora)o+=`. Atenção: no cadastro está ${c.regime||'sem regime'}, mas a Receita mostra ${reg}`;
+        if(r.data_exclusao_do_mei&&reg!=='MEI')o+='. Saiu do MEI em '+cnBR(r.data_exclusao_do_mei);else if(r.data_exclusao_do_simples&&reg==='Fora do Simples')o+='. Saiu do Simples em '+cnBR(r.data_exclusao_do_simples);
+        add('regime_rf',reg,o)}
+      const sit=cnSit(r);if(sit&&sit!==c.situacao_rf&&!(sit==='ATIVA'&&!c.situacao_rf))add('situacao_rf',sit,c.situacao_rf?'. Antes: '+c.situacao_rf:'');
+      const tel=cnTel(r);if(tel&&!c.telefone)add('telefone',tel,'');
+      const soc=(r.qsa||[]).map(s=>({nome:cnTitulo(s.nome_socio),qualificacao:s.qualificacao_socio||''})).filter(s=>s.nome);
+      if(soc.length){const at=new Set(socios(c).map(x=>cnNorm(x.nome)));if(soc.some(s=>!at.has(cnNorm(s.nome))))add('socios',soc,'. Os aniversários e telefones já cadastrados são mantidos.')}
+    }
+    if(novos.length){const ok=novos.filter(x=>!atuais().some(s=>!s.decisao&&s.cliente_id===x.cliente_id&&s.campo===x.campo&&chave(x.campo,s.novo)===chave(x.campo,x.novo)));
+      S.cad.sugestoes=S.cad.sugestoes||{itens:[]};S.cad.sugestoes.itens=[...(S.cad.sugestoes.itens||[]),...ok];S._acao='Consulta de CNPJs na Receita';salvar('cadastros','sugestoes')}
+    setCfg({consultaCnpj:{em:new Date().toISOString(),status:cons?'ok':'falhou',consultados:cons,novas:n,clientes:comMud.size,falhas:falhas.slice(0,20)}});
+    if(manual||n)toast(n?`Consulta de CNPJs: ${n} mudança(s) em ${comMud.size} cliente(s). Revise em Clientes.`:cons?`Consulta de CNPJs: nenhuma mudança nos ${cons} CNPJs.${falhas.length?' '+falhas.length+' sem resposta.':''}`:'Consulta de CNPJs: a Receita não respondeu. Tente mais tarde.',8000);
+  }catch(e){console.warn(e);if(manual)toast('Consulta de CNPJs não terminou: '+e.message,7000)}
+  finally{cnpjRodando=false;try{render()}catch(e){}}
+}
+if(!EQUIPE){
+  const _vc2=vClientes;vClientes=function(){let h=_vc2();const q=cfg().consultaCnpj;
+    return h.replace('<div class="bar-tools">',`<div class="bar-tools"><button class="btn small" data-act="cnpjAgora" title="${q&&q.em?'Última consulta: '+new Date(q.em).toLocaleDateString('pt-BR'):'Nenhuma consulta ainda'}">${cnpjRodando?'Conferindo CNPJs…':'Conferir CNPJs na Receita'}</button>`)};
+  main.addEventListener('click',e=>{if(e.target.closest('[data-act="cnpjAgora"]')){if(cnpjRodando){toast('A consulta já está rodando.');return}consultarCnpjs(true);setTimeout(()=>{try{render()}catch(e){}},50)}});
+  // automática: 1 minuto depois de abrir, se a última foi há 15 dias ou mais
+  const tAuto=setInterval(()=>{if(typeof finOk!=='function'||!finOk())return;clearInterval(tAuto);
+    const q=cfg().consultaCnpj,ult=q&&q.em?new Date(q.em):null;
+    if(!ult||(Date.now()-ult)/864e5>=CNPJ_DIAS)setTimeout(()=>consultarCnpjs(false),60000)},3000);
+}
+
 
 
 /* ================= MELHORIAS DA REVISÃO GERAL ================= */
