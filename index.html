@@ -1046,10 +1046,15 @@ function openCli(id,pre){
     <label class="fl" style="margin-top:12px">Outros nomes usados nos lançamentos (um por linha)
       <textarea data-k="aliases" rows="2" style="background:var(--surface);border:1px solid var(--line-strong);border-radius:8px;padding:6px 10px;font:inherit;color:var(--ink)">${esc((D.aliases||[]).join('\n'))}</textarea></label>
     <p class="hint">Recebimentos cuja descrição é igual ao nome, ou a um desses nomes, contam para este cliente. Variações com "13°" no final também contam.${descs.length?` Hoje vinculados: ${descs.map(esc).join(', ')}.`:''}</p>
-    ${obrigDoCliente(D)}
+    <div id="obrBox">${obrigDoCliente(D)}</div>
   </div>
   <div class="dfoot"><span style="display:flex;gap:8px;flex-wrap:wrap">${c0?'<button class="btn danger" data-del>Excluir</button>':''}${c0&&s&&s.aberto>0?waBtn(c0,allMovs().filter(m=>m.tipo==='Receita'&&vencido(m)&&clienteDe(m)===c0.id)):''}</span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-save>Salvar</button></span></div>`;
-  dlg.oninput=dlg.onchange=e=>{if(e.target.type==='checkbox'&&e.target.dataset.k){D[e.target.dataset.k]=e.target.checked;return}if(e.target.dataset.obr){D.obrig={...(D.obrig||{}),[e.target.dataset.obr]:e.target.checked};return}const k=e.target.dataset.k;if(k)D[k]=e.target.value};
+  dlg.oninput=dlg.onchange=e=>{if(e.target.type==='checkbox'&&e.target.dataset.k){D[e.target.dataset.k]=e.target.checked;return}if(e.target.dataset.obr){D.obrig={...(D.obrig||{}),[e.target.dataset.obr]:e.target.checked};return}const k=e.target.dataset.k;if(k)D[k]=e.target.value;if(k==='regime'){const b=dlg.querySelector('#obrBox');if(b)b.innerHTML=obrigDoCliente(D)}if(k==='tipo_cliente'||k==='socios')anivVis()};
+  /* aniversário geral só para pessoa física (ou valor antigo diferente do dos sócios); empresa usa o aniversário de cada sócio */
+  const anivVis=()=>{const f=dlg.querySelector('[data-k="aniversario"]');if(!f)return;const soc=socios(D).map(s=>s.aniversario);
+    const mostra=D.tipo_cliente==='PF'||(D.aniversario&&!soc.includes(D.aniversario));const l=f.closest('label');l.style.display=mostra?'':'none';
+    l.firstChild.textContent=D.tipo_cliente==='PF'?'Aniversário':'Aniversário do responsável'};
+  setTimeout(anivVis,0);
   dlg.onclick=e=>{
     if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
     if(e.target.closest('[data-del]')){if(confirm(`Excluir o cliente "${c0.nome}"? Os lançamentos continuam, só deixam de estar vinculados.`)){S.cad.clientes.itens=clientes().filter(x=>x.id!==c0.id);salvar('cadastros','clientes');dlg.close();render()}return}
@@ -1058,6 +1063,7 @@ function openCli(id,pre){
       const c={...D,nome:String(D.nome).trim(),honorario_mensal:r2(parseBR(D.honorario_mensal)),dia_vencimento:D.dia_vencimento?+D.dia_vencimento:undefined,
         aliases:(Array.isArray(D.aliases)?D.aliases:String(D.aliases||'').split('\n')).map(s=>s.trim()).filter(Boolean)};
       if(c0&&c0.nome&&c.nome!==c0.nome&&!c.aliases.some(x=>normDesc(x)===normDesc(c0.nome)))c.aliases.push(c0.nome);
+      if(c.tipo_cliente!=='PF'&&c.aniversario&&socios(c).some(s=>s.aniversario===c.aniversario))delete c.aniversario;
       if(c.status==='Inativo'&&!c.data_inativacao)c.data_inativacao=todayISO;if(!c0){c.treze=trezeDe(D);if(!c.natureza)c.natureza=natPadrao(c)}if(c.status==='Ativo')delete c.data_inativacao;
       Object.keys(c).forEach(k=>{if(c[k]===undefined||c[k]==='')delete c[k]});
       if(!S.cad.clientes)S.cad.clientes={itens:[]};
@@ -6670,6 +6676,13 @@ function abrirBusca(){
   draw();ckDlg.showModal();inp.focus();
 }
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(ckDlg.open)ckDlg.close();else if(!document.getElementById('dlg').open)abrirBusca()}});
+
+/* ================= JANELAS: não fecham por clique fora; Esc pergunta se algo foi preenchido ================= */
+dlg.addEventListener('click',e=>{if(e.target===dlg)e.stopImmediatePropagation()},true);
+dlg.addEventListener('input',e=>{if(e.isTrusted)dlg._sujo=true},true);
+dlg.addEventListener('change',e=>{if(e.isTrusted)dlg._sujo=true},true);
+dlg.showModal=function(){this._sujo=false;return HTMLDialogElement.prototype.showModal.call(this)};
+dlg.addEventListener('cancel',e=>{if(dlg._sujo){e.preventDefault();if(confirm('Fechar sem salvar? O que foi preenchido nesta janela será perdido.'))dlg.close()}});
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
