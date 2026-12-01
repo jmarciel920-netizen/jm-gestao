@@ -6595,12 +6595,280 @@ setTimeout(()=>{try{robEscutar()}catch(e){}},3000);
 
 /* (módulo de Contratos removido em 27/11/2026: contratos passam a ser feitos fora do sistema) */
 
+
+/* ================= COMUNICADOS (só administrador) =================
+   Gera imagem (PNG) e PDF por cliente a partir do cadastro e do Ajuste anual.
+   Controle de envio e resposta em cfg().comunic[ano] (financeiro/config, que só o dono lê):
+   {venc:'AAAA-MM-DD', reg:{cid:{ano, env, canal, resp, obs}}}. Modelos novos entram em CO_MODELOS. */
+const CO_CANAIS=['WhatsApp','E-mail','Pessoalmente','Outro'];
+const CO_RESP=[['','Sem resposta'],['aceitou','Aceitou'],['negociando','Negociando'],['contestou','Contestou']];
+const CO_MESES_L=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const CO_SEM=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+function coCfg(ano){const a=(cfg().comunic||{})[ano]||{};return{venc:a.venc||(ano-1)+'-12-21',reg:a.reg||{}}}
+function coSalvar(ano,patch){const t={...(cfg().comunic||{})};t[ano]={...(t[ano]||{}),...patch};setCfg({comunic:t})}
+function coReg(ano,cid,patch){const R={...coCfg(ano).reg};const o={...(R[cid]||{}),...patch,ano};
+  for(const k of Object.keys(o))if(o[k]===''||o[k]==null)delete o[k];
+  if(Object.keys(o).some(k=>k!=='ano'))R[cid]=o;else delete R[cid];S._acao='Comunicados: '+(cliById(cid)||{}).nome;coSalvar(ano,{reg:R})}
+function coLinhas(ano){
+  const R=coCfg(ano).reg,dz=(ano-1)+'-12';
+  return ajLinhas(ano).map(x=>{const e=cliEm(x.c,dz);const ad=!!e.treze&&e.honorario>0;
+    const mods={reajuste:x.modo==='sim'&&Math.abs(x.novo-x.atual)>=0.005,adicional:ad,simulacao:!!x.treze};
+    return{...x,adVal:e.honorario,temAd:ad,mods,reg:R[x.c.id]||{}}});
+}
+/* ---------- desenho das imagens (1080 x 1350) ---------- */
+const CO_FONT='Inter, system-ui, sans-serif';
+const coRR=(g,x,y,w,h,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()};
+const coLS=(g,v)=>{try{g.letterSpacing=v}catch(e){}};
+function coFit(g,t,maxW,size,peso){let s=size;g.font=`${peso} ${s}px ${CO_FONT}`;while(g.measureText(t).width>maxW&&s>14){s--;g.font=`${peso} ${s}px ${CO_FONT}`}return s}
+function coLinhasTxt(g,t,maxW){const w=String(t).split(' '),L=[];let l='';for(const p of w){const k=l?l+' '+p:p;if(g.measureText(k).width>maxW&&l){L.push(l);l=p}else l=k}if(l)L.push(l);return L}
+function coTxt(g,t,x,y,maxW,lh){const L=coLinhasTxt(g,t,maxW);L.forEach((l,i)=>g.fillText(l,x,y+i*lh));return L.length}
+function coTela(){const cv=document.createElement('canvas');cv.width=1080;cv.height=1350;const g=cv.getContext('2d');g.fillStyle='#F4F3EE';g.fillRect(0,0,1080,1350);g.textBaseline='alphabetic';return{cv,g}}
+function coTopo(g,dir,titulo,sub){
+  g.font=`700 54px ${CO_FONT}`;const tl=coLinhasTxt(g,titulo,936).slice(0,2);
+  const h=110+tl.length*62+(sub?48:0);
+  g.fillStyle='#12263A';g.fillRect(0,0,1080,h);
+  g.fillStyle='#9FD3C7';g.font=`700 21px ${CO_FONT}`;coLS(g,'3px');g.textAlign='left';g.fillText('JM GESTÃO CONTÁBIL E PERÍCIAS',72,62);
+  g.textAlign='right';g.fillText(dir,1008,62);coLS(g,'0px');g.textAlign='left';
+  g.fillStyle='#FFFFFF';g.font=`700 54px ${CO_FONT}`;tl.forEach((l,i)=>g.fillText(l,72,128+i*62));
+  if(sub){g.fillStyle='#D6E0EA';coFit(g,sub,936,25,'400');g.fillText(sub,72,128+(tl.length-1)*62+52)}
+  return h;
+}
+function coRotulo(g,t,y){g.fillStyle='#0B6B5C';g.font=`700 21px ${CO_FONT}`;coLS(g,'3px');g.textAlign='left';g.fillText(t,72,y);coLS(g,'0px')}
+function coNum(g,n,cx,cy){g.beginPath();g.arc(cx,cy,22,0,Math.PI*2);g.fillStyle='#0B6B5C';g.fill();g.fillStyle='#FFFFFF';g.font=`700 21px ${CO_FONT}`;g.textAlign='center';g.fillText(String(n),cx,cy+7);g.textAlign='left'}
+function coCartao(g,n,x,y,w,h,tit,desc){
+  coRR(g,x,y,w,h,18);g.fillStyle='#FFFFFF';g.fill();g.strokeStyle='#DDD8CC';g.lineWidth=2;g.stroke();
+  coNum(g,n,x+40,y+46);const tx=x+76,tw=w-96;
+  g.fillStyle='#12263A';coFit(g,tit,tw,26,'700');g.fillText(tit,tx,y+54);
+  g.fillStyle='#3F4D5A';g.font=`400 21px ${CO_FONT}`;let L=coLinhasTxt(g,desc,tw);
+  if(L.length>2){L=[L[0],L.slice(1).join(' ')];while(g.measureText(L[1]+'…').width>tw&&L[1].length)L[1]=L[1].slice(0,-1);L[1]=L[1].trim()+'…'}
+  L.forEach((l,i)=>g.fillText(l,tx,y+90+i*27));
+}
+function coBloco(g,x,y,w,h,fundo,corRot,rot,grande,tam,sub,corSub){
+  coRR(g,x,y,w,h,18);g.fillStyle=fundo;g.fill();
+  g.fillStyle=corRot;g.font=`700 18px ${CO_FONT}`;coLS(g,'2px');g.fillText(rot,x+26,y+44);coLS(g,'0px');
+  g.fillStyle='#FFFFFF';g.font=`700 ${tam}px ${CO_FONT}`;let L=coLinhasTxt(g,grande,w-52);if(L.length>2){coFit(g,grande,w-52,tam,'700');L=[grande]}
+  L.forEach((l,i)=>g.fillText(l,x+26,y+96+i*(tam+4)));
+  g.fillStyle=corSub;g.font=`400 21px ${CO_FONT}`;coTxt(g,sub,x+26,y+96+(L.length-1)*(tam+4)+42,w-52,27);
+}
+function coFaixa(g,y,h,negrito,texto,borda){
+  coRR(g,72,y,936,h,16);g.fillStyle=borda?'#FBEADF':'#E4EFEC';g.fill();if(borda){g.strokeStyle='#B8561B';g.lineWidth=2;g.stroke()}
+  const tk=[...(negrito?negrito.split(' ').map(t=>({t,b:1})):[]),...texto.split(' ').map(t=>({t,b:0}))];
+  const fnt=b=>`${b?700:400} 23px ${CO_FONT}`,larg=k=>{g.font=fnt(k.b);return g.measureText(k.t).width};
+  g.font=fnt(0);const esp=g.measureText(' ').width,lin=[[]];let w=0;
+  for(const k of tk){const kw=larg(k);if(w&&w+esp+kw>880){lin.push([]);w=0}lin[lin.length-1].push(k);w+=(w?esp:0)+kw}
+  const y0=y+h/2+8-(lin.length-1)*16;
+  lin.forEach((l,i)=>{let xx=100;for(const k of l){g.font=fnt(k.b);g.fillStyle=k.b&&borda?'#B8561B':'#12263A';g.fillText(k.t,xx,y0+i*32);xx+=g.measureText(k.t).width+esp}});
+}
+function coRodape(g,forte,fraco){g.fillStyle='#12263A';g.font=`700 27px ${CO_FONT}`;g.fillText(forte,72,1266);g.fillStyle='#55646F';g.font=`400 22px ${CO_FONT}`;g.fillText(fraco,72,1304)}
+const coDoc=c=>{const d=String(c.cpf_cnpj||'').replace(/\D/g,'');return d?(d.length===11?'CPF ':'CNPJ ')+fmtDoc(d):''};
+const coSubCli=c=>[c.nome,coDoc(c)].filter(Boolean).join('  ·  ');
+const coMesAno=ym=>{const m=+ym.slice(5,7)-1;return CO_MESES_L[m].charAt(0).toUpperCase()+CO_MESES_L[m].slice(1)+'/'+ym.slice(0,4)};
+const coPct=(a,b)=>a>0?String(Math.round((b/a-1)*1000)/10).replace('.',','):'0';
+async function coFontes(){try{await Promise.all(['400','700'].map(w=>document.fonts.load(`${w} 24px Inter`)))}catch(e){}}
+async function coImgReajuste(x,ano){
+  await coFontes();const{cv,g}=coTela();
+  coTopo(g,'COMUNICADO',`Reajuste dos honorários em ${ano}`,coSubCli(x.c));
+  coRotulo(g,'POR QUE ESTAMOS AJUSTANDO',292);
+  [['Inflação do período','Reposição do poder de compra dos custos do escritório.'],
+   ['Tecnologia e sistemas','Ferramentas de gestão e automação para manter tudo em dia.'],
+   ['Anuidade e custos','Anuidade do conselho e custos da equipe reajustados.'],
+   ['Reforma tributária','Novas rotinas de CBS e IBS: estudo, adaptação e mais atenção.'],
+   ['Obrigações e fiscalização','Mais declarações, conferência de notas e notificações.'],
+   ['Acompanhamento preventivo','Alertas de limite, vencimentos e prazos para evitar multas.']]
+   .forEach((k,i)=>coCartao(g,i+1,i%2?548:72,300+Math.floor(i/2)*156,460,142,k[0],k[1]));
+  coRotulo(g,'O QUE MUDA PARA VOCÊ',812);
+  const tw=(936-32)/3,ty=832;
+  coBloco(g,72,ty,tw,214,'#12263A','#9FD3C7','HONORÁRIO ATUAL',brl2(x.atual),38,'mensalidade de hoje','#D6E0EA');
+  coBloco(g,72+tw+16,ty,tw,214,'#12263A','#9FD3C7','REAJUSTE','+ '+brl2(x.novo-x.atual),38,`${coPct(x.atual,x.novo)}% sobre a mensalidade`,'#D6E0EA');
+  coBloco(g,72+2*(tw+16),ty,tw,214,'#B8561B','#FFE3D0','NOVO HONORÁRIO',brl2(x.novo),38,'a partir de '+coMesAno(ano+'-02'),'#FFE3D0');
+  coFaixa(g,1068,100,'Nosso compromisso:',`mesma atenção de sempre, com mais organização e segurança para a sua empresa em ${ano}.`);
+  coRodape(g,'Seguimos ao seu lado na reforma tributária.','Dúvidas? Fale com a JM Gestão.');
+  return cv;
+}
+function coServicos(r){
+  const fim=[['Folha do 13º salário','Cálculo e guias do 13º, quando há funcionários.'],['Informes de rendimentos','Documentos de fim de ano para sócios e beneficiários.'],['Revisão do enquadramento','Análise do regime tributário para o novo exercício.']];
+  if(r==='MEI')return[['Fechamento do ano','Conferência das receitas e notas emitidas no ano.'],['DASN-SIMEI','Declaração anual do MEI preparada e entregue no prazo.'],['Limite de faturamento','Checagem do teto anual para evitar desenquadramento.'],['Guias do DAS em dia','Revisão dos pagamentos do ano e das pendências.'],['Relatório de receitas','Receitas do ano consolidadas e arquivadas.'],['13º, se houver funcionário','Cálculo e guias do 13º para MEI com empregado.']];
+  const ini=[['Encerramento do balanço','Conferência das contas e fechamento contábil do exercício.'],['Demonstrações contábeis','Demonstrativos anuais da situação da empresa.']];
+  return[...ini,r==='Simples Nacional'?['DEFIS','Declaração anual do Simples Nacional entregue no prazo.']:['Obrigações anuais','Declarações e obrigações acessórias do regime.'],...fim];
+}
+async function coImgAdicional(x,ano){
+  await coFontes();const{cv,g}=coTela();const ven=coCfg(ano).venc,dv=new Date(ven+'T12:00:00');
+  const reg=cliEm(x.c,(ano-1)+'-12').regime||x.regime||'';
+  const h=coTopo(g,reg.toUpperCase(),'O que fazemos por você no fechamento do ano',coSubCli(x.c));
+  const y0=h+56;coRotulo(g,'O QUE ESTÁ INCLUÍDO NO ADICIONAL DE ENCERRAMENTO',y0);
+  coServicos(reg).forEach((k,i)=>coCartao(g,i+1,i%2?548:72,y0+20+Math.floor(i/2)*154,460,140,k[0],k[1]));
+  const y1=y0+20+3*154+40;coRotulo(g,'COMO É COBRADO',y1);
+  const tw=(936-32)/3,ty=y1+20;
+  coBloco(g,72,ty,tw,186,'#12263A','#9FD3C7','QUANTO','1 mensalidade',34,'O mesmo valor que você já paga','#D6E0EA');
+  coBloco(g,72+tw+16,ty,tw,186,'#12263A','#9FD3C7','QUANDO','Dezembro',34,`Pagamento até ${dBR(ven).slice(0,5)} (${CO_SEM[dv.getDay()].replace('-feira','')})`,'#D6E0EA');
+  coBloco(g,72+2*(tw+16),ty,tw,186,'#12263A','#9FD3C7','FREQUÊNCIA','1 vez por ano',34,'Os outros 11 meses seguem normais','#D6E0EA');
+  coFaixa(g,ty+204,80,'Seu adicional:',`mensalidade de ${brl2(x.adVal)} → adicional de ${brl2(x.adVal)}, até ${dBR(ven)}.`,true);
+  coRodape(g,'Previsto em contrato, sem surpresas.','Dúvidas? Fale com a JM Gestão.');
+  return cv;
+}
+const coCent=n=>Math.round(n*100);
+function coDivide(t,p){const b=Math.floor(t/p),o=Array(p).fill(b);o[p-1]+=t-b*p;return o}
+const coV=c=>c%100===0?(c/100).toLocaleString('pt-BR'):(c/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+function coCenarios(nv){const N=coCent(nv),M=11,A=Array(M).fill(N),B=[],C=Array(M).fill(N);A[M-1]=2*N;
+  const d=coDivide(N,M);for(let i=0;i<M;i++)B.push(N+d[i]);const p=coDivide(N,3);for(let i=0;i<3;i++)C[M-3+i]=N+p[i];return{A,B,C,d,p}}
+async function coImgSimulacao(x,ano){
+  await coFontes();const{cv,g}=coTela();const nv=x.novo,sc=coCenarios(nv),MES=['Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  coTopo(g,'SIMULAÇÃO',`Seu honorário em ${ano}`,x.c.nome+': '+(Math.abs(nv-x.atual)>=0.005?`de ${brl2(x.atual)} para ${brl2(nv)} a partir de fevereiro`:`${brl2(nv)} por mês`));
+  coRotulo(g,'TRÊS FORMAS DE PAGAR (VALOR POR MÊS, EM R$)',296);
+  const def=[['Adicional em dezembro',`Mensalidade de ${brl2(nv)} de fev a dez; em dezembro soma o adicional.`,sc.A,[10]],
+    ['Adicional diluído nas mensalidades',`Cada mês leva ${sc.d[0]===sc.d[10]?'':'cerca de '}${brl2(sc.d[0]/100)} do adicional (${brl2(nv)} ÷ 11). Sem cobrança extra em dezembro.`,sc.B,[0,1,2,3,4,5,6,7,8,9,10]],
+    ['Adicional em 3 parcelas',`${sc.p[0]===sc.p[2]?'':'Cerca de '}${brl2(sc.p[0]/100)} a mais em outubro, novembro e dezembro.`,sc.C,[8,9,10]]];
+  let tot=null;
+  def.forEach((k,j)=>{const y0=318+j*232,v=k[2],t=v.reduce((a,b)=>a+b,0);if(tot===null)tot=t;
+    coRR(g,72,y0,936,214,18);g.fillStyle='#FFFFFF';g.fill();g.strokeStyle='#DDD8CC';g.lineWidth=2;g.stroke();
+    coNum(g,j+1,116,y0+46);g.fillStyle='#12263A';coFit(g,k[0],830,28,'700');g.fillText(k[0],158,y0+54);
+    g.fillStyle='#3F4D5A';g.font=`400 20px ${CO_FONT}`;coTxt(g,k[1],158,y0+84,830,25);
+    const cw=(892-60)/11;
+    for(let i=0;i<11;i++){const xx=94+i*(cw+6),cy=y0+124,hi=k[3].includes(i);
+      coRR(g,xx,cy,cw,72,10);g.fillStyle=hi?'#B8561B':'#EEF1F4';g.fill();
+      g.textAlign='center';g.fillStyle=hi?'#FFE3D0':'#4A5866';g.font=`600 16px ${CO_FONT}`;g.fillText(MES[i],xx+cw/2,cy+26);
+      g.fillStyle=hi?'#FFFFFF':'#12263A';const tx=coV(v[i]);coFit(g,tx,cw-8,25,'700');g.fillText(tx,xx+cw/2,cy+58);g.textAlign='left'}});
+  coRR(g,72,1022,936,104,16);g.fillStyle='#E4EFEC';g.fill();
+  g.fillStyle='#0B6B5C';const tt=`Total de fevereiro a dezembro: ${brl2(tot/100)} nos três cenários.`;coFit(g,tt,880,25,'700');g.fillText(tt,100,1064);
+  g.fillStyle='#12263A';g.font=`400 23px ${CO_FONT}`;g.fillText('Muda apenas quando você paga.',100,1102);
+  g.fillStyle='#4A5866';g.font=`400 21px ${CO_FONT}`;
+  coTxt(g,`Janeiro/${ano} segue com a mensalidade atual de ${brl2(x.atual)}. O adicional de encerramento equivale a 1 honorário mensal (${brl2(nv)}). Parcelar ou diluir o adicional só se você pedir.`,72,1252,936,28);
+  return cv;
+}
+const CO_MODELOS={reajuste:{nome:'Reajuste',pasta:'Reajuste',f:coImgReajuste},adicional:{nome:'Adicional',pasta:'Adicional',f:coImgAdicional},simulacao:{nome:'Simulação',pasta:'Simulação',f:coImgSimulacao}};
+/* ---------- PDF de uma página com a imagem (sem biblioteca externa) ---------- */
+async function coPdf(cv){
+  const jb=await new Promise((ok,er)=>cv.toBlob(b=>b?ok(b):er(new Error('imagem')),'image/jpeg',0.93));
+  const jp=new Uint8Array(await jb.arrayBuffer()),W=576,H=720,enc=new TextEncoder(),parts=[],offs=[];let n=0;
+  const put=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);n+=b.length};
+  const obj=(i,s,stream)=>{offs[i]=n;put(`${i} 0 obj\n${s}\n`);if(stream){put('stream\n');put(stream);put('\nendstream\n')}put('endobj\n')};
+  put('%PDF-1.4\n%âãÏÓ\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  obj(4,`<< /Type /XObject /Subtype /Image /Width ${cv.width} /Height ${cv.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jp.length} >>`,jp);
+  const ct=`q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;obj(5,`<< /Length ${ct.length} >>`,ct);
+  obj(6,'<< /Title (Comunicado JM Gestao) /Producer (JM Gestao) >>');
+  const xr=n;put(`xref\n0 7\n0000000000 65535 f \n`+[1,2,3,4,5,6].map(i=>String(offs[i]).padStart(10,'0')+' 00000 n \n').join(''));
+  put(`trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xr}\n%%EOF\n`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+const coPng=cv=>new Promise((ok,er)=>cv.toBlob(b=>b?ok(b):er(new Error('imagem')),'image/png'));
+const coNomeArq=(x,m,ext)=>`${CO_MODELOS[m].nome} ${m==='adicional'?(S.coAno||ajAnoPadrao())-1:(S.coAno||ajAnoPadrao())} - ${String(x.c.nome).replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,' ').trim()}.${ext}`;
+async function coArquivos(x,mods,fmt){
+  const ano=+(S.coAno||ajAnoPadrao()),out=[];
+  for(const m of mods){if(!x.mods[m])continue;const cv=await CO_MODELOS[m].f(x,ano);
+    if(fmt!=='pdf')out.push({m,nome:coNomeArq(x,m,'png'),blob:await coPng(cv)});
+    if(fmt!=='png')out.push({m,nome:coNomeArq(x,m,'pdf'),blob:await coPdf(cv)})}
+  return out;
+}
+/* ---------- tela ---------- */
+function vComunic(){
+  const ano=+(S.coAno||ajAnoPadrao()),C=coCfg(ano),L=coLinhas(ano),mod=S.coMod||'todos',fmt=S.coFmt||'png';
+  const anos=[...new Set([AJ_PRIMEIRO,ajAnoPadrao(),nowY+1,...Object.keys(cfg().comunic||{}).map(Number),...Object.keys(cfg().ajustes||{}).map(Number)])].filter(a=>a>=AJ_PRIMEIRO).sort();
+  const mods=mod==='todos'?Object.keys(CO_MODELOS):[mod];
+  const filtro=S.coFiltro||'',sel=S.coSel?new Set(S.coSel):null,q=normDesc(S.coQ||'');
+  let V=L.filter(x=>mods.some(m=>x.mods[m]));
+  if(sel)V=V.filter(x=>sel.has(x.c.id));
+  if(filtro==='nao')V=V.filter(x=>!x.reg.env);else if(filtro==='env')V=V.filter(x=>x.reg.env);else if(filtro)V=V.filter(x=>x.reg.resp===filtro);
+  if(q)V=V.filter(x=>normDesc(x.c.nome).includes(q));
+  const base=L.filter(x=>Object.values(x.mods).some(Boolean)),env=base.filter(x=>x.reg.env).length,cnt=r=>base.filter(x=>x.reg.resp===r).length;
+  const marc=new Set(S.coMarc||[]),todosMarc=V.length&&V.every(x=>marc.has(x.c.id));
+  const tag=(ok,t)=>ok?`<span class="chip ok" style="font-size:11px">${t}</span>`:'';
+  const rows=V.map(x=>{const r=x.reg;return `<tr>
+    <td class="l"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-comarc="${esc(x.c.id)}"${marc.has(x.c.id)?' checked':''} aria-label="Marcar ${esc(x.c.nome)}"><span><span class="lname">${esc(x.c.nome)}</span><div class="muted" style="font-size:11px">${esc(x.regime)}</div></span></label></td>
+    <td class="l" style="max-width:120px">${tag(x.mods.reajuste,'Reajuste')} ${tag(x.mods.adicional,'Adicional')} ${tag(x.mods.simulacao,'Simulação')}${x.modo!=='sim'?`<div class="muted" style="font-size:11px">${x.modo==='pac'?'pacote até '+mesAno(x.pac):'sem reajuste'}</div>`:''}</td>
+    <td style="white-space:nowrap">${brl2(x.atual)}${x.mods.reajuste?` → <b>${brl2(x.novo)}</b>`:''}${x.temAd?`<div class="muted" style="font-size:11px">adicional ${ano-1}: ${brl2(x.adVal)}</div>`:''}</td>
+    <td><input type="date" data-coenv="${esc(x.c.id)}" value="${esc(r.env||'')}" style="width:122px;padding:4px 4px" aria-label="Enviado em, ${esc(x.c.nome)}"></td>
+    <td><select data-cocanal="${esc(x.c.id)}" style="padding:4px 6px;width:104px" aria-label="Canal, ${esc(x.c.nome)}"><option value="">—</option>${CO_CANAIS.map(k=>`<option${r.canal===k?' selected':''}>${k}</option>`).join('')}</select></td>
+    <td><select data-coresp="${esc(x.c.id)}" style="padding:4px 6px;width:118px" aria-label="Resposta, ${esc(x.c.nome)}">${CO_RESP.map(([v,n])=>`<option value="${v}"${(r.resp||'')===v?' selected':''}>${n}</option>`).join('')}</select></td>
+    <td style="white-space:nowrap;text-align:right"><button class="icon" data-act="coVer" data-id="${esc(x.c.id)}" aria-label="Ver comunicados de ${esc(x.c.nome)}" title="Ver">${ICON.eye?ic('eye'):'👁'}</button><button class="icon" data-act="coBaixar" data-id="${esc(x.c.id)}" aria-label="Baixar comunicados de ${esc(x.c.nome)}" title="Baixar">${ic('download')}</button></td></tr>`}).join('');
+  return ph('Comunicados',`Reajuste ${ano}, adicional ${ano-1} e simulação por cliente`,`<select data-act="coAno" aria-label="Ano do ajuste">${anos.map(a=>`<option value="${a}"${a===ano?' selected':''}>Ajuste ${a}</option>`).join('')}</select><button class="btn primary" data-act="coZip"${marc.size?'':' disabled'}>${ic('download')}Baixar marcados${marc.size?` (${marc.size})`:''}</button>`)+`
+  <section class="kpis">
+    ${stat('Enviados',`${env} de ${base.length}`,base.length?Math.round(env/base.length*100)+'% dos clientes':'','svc','i')}
+    ${stat('Aceitaram',String(cnt('aceitou')),'clientes','check','a')}
+    ${stat('Negociando',String(cnt('negociando')),'clientes','target','p')}
+    ${stat('Contestaram',String(cnt('contestou')),'clientes','alert','i')}
+  </section>
+  <div class="card" style="padding:14px 16px;margin-bottom:14px"><div class="fgrid" style="align-items:end">
+    <label>Modelo<select data-act="coMod">${[['todos','Todos os modelos'],...Object.entries(CO_MODELOS).map(([k,v])=>[k,v.nome])].map(([v,n])=>`<option value="${v}"${mod===v?' selected':''}>${n}</option>`).join('')}</select></label>
+    <label>Formato<select data-act="coFmt">${[['png','Imagem (PNG)'],['pdf','PDF'],['ambos','Imagem e PDF']].map(([v,n])=>`<option value="${v}"${fmt===v?' selected':''}>${n}</option>`).join('')}</select></label>
+    <label>Situação<select data-act="coFiltro">${[['','Todos'],['nao','Não enviados'],['env','Enviados'],['aceitou','Aceitaram'],['negociando','Negociando'],['contestou','Contestaram']].map(([v,n])=>`<option value="${v}"${filtro===v?' selected':''}>${n}</option>`).join('')}</select></label>
+    <label>Vencimento do adicional ${ano-1}<input type="date" data-act="coVenc" value="${esc(C.venc)}"></label>
+    <label>Buscar cliente<input type="text" data-act="coQ" value="${esc(S.coQ||'')}" placeholder="Nome"></label>
+  </div>
+  ${sel?`<p class="hint" style="margin:10px 0 0">Mostrando só os ${sel.size} cliente(s) vindos do Ajuste anual. <button class="btn small" data-act="coTodos">Mostrar todos</button></p>`:''}
+  <p class="hint" style="margin:10px 0 0">Reajuste só para quem tem ajuste em ${ano}; adicional e simulação só para quem tem "Cobra 13º" marcado (MEI começa sem). Parcelar ou diluir o adicional só se o cliente pedir. As datas, canais e respostas ficam na área que só o administrador lê.</p></div>
+  <div class="tscroll"><table><thead><tr><th class="l"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-act="coMarcTodos"${todosMarc?' checked':''} aria-label="Marcar todos">Cliente (${V.length})</label></th><th class="l">Comunicados</th><th>Honorário</th><th>Enviado em</th><th>Canal</th><th>Resposta</th><th></th></tr></thead>
+  <tbody>${rows||'<tr><td colspan="7" class="l muted">Nenhum cliente com esses filtros.</td></tr>'}</tbody></table></div>`;
+}
+async function coVer(id){
+  const ano=+(S.coAno||ajAnoPadrao()),x=coLinhas(ano).find(y=>y.c.id===id);if(!x)return;
+  const mod=S.coMod||'todos',ms=(mod==='todos'?Object.keys(CO_MODELOS):[mod]).filter(m=>x.mods[m]);
+  dlg.innerHTML=`<div class="dhead"><div><h3>${esc(x.c.nome)}</h3><div class="muted" style="font-size:13px">Prévia dos comunicados</div></div><button class="x" data-close aria-label="Fechar">×</button></div><div class="dbody"><p class="hint">Gerando…</p></div>`;
+  dlg.onclick=e=>{if(e.target.closest('[data-close]'))dlg.close()};dlg.showModal();
+  const urls=[];const html=[];
+  for(const m of ms){const cv=await CO_MODELOS[m].f(x,ano);const u=URL.createObjectURL(await coPng(cv));urls.push(u);html.push(`<figure style="margin:0 0 14px"><figcaption class="muted" style="font-size:12px;margin-bottom:4px">${CO_MODELOS[m].nome}</figcaption><img src="${u}" alt="Comunicado de ${CO_MODELOS[m].nome.toLowerCase()} para ${esc(x.c.nome)}" style="width:100%;border-radius:10px;border:1px solid var(--border)"></figure>`)}
+  const b=dlg.querySelector('.dbody');if(b)b.innerHTML=html.join('')||'<p class="hint">Nenhum comunicado se aplica a este cliente.</p>';
+  dlg.addEventListener('close',()=>urls.forEach(u=>URL.revokeObjectURL(u)),{once:true});
+}
+async function coBaixarUm(id){
+  const ano=+(S.coAno||ajAnoPadrao()),x=coLinhas(ano).find(y=>y.c.id===id);if(!x)return;
+  const mod=S.coMod||'todos',ms=mod==='todos'?Object.keys(CO_MODELOS):[mod];
+  toast('Gerando…');const A=await coArquivos(x,ms,S.coFmt||'png');if(!A.length){toast('Nenhum comunicado se aplica a este cliente');return}
+  if(A.length===1){await baixar(A[0].nome,A[0].blob);return}
+  if(!window.JSZip){toast('Não foi possível montar o .zip agora. Tente de novo em instantes.');return}
+  const z=new JSZip();A.forEach(a=>z.file(a.nome,a.blob));await baixar(`Comunicados - ${x.c.nome.replace(/[\\/:*?"<>|]/g,'')}.zip`,await z.generateAsync({type:'blob'}));
+}
+async function coZip(){
+  const ano=+(S.coAno||ajAnoPadrao()),marc=new Set(S.coMarc||[]),L=coLinhas(ano).filter(x=>marc.has(x.c.id));
+  if(!L.length){toast('Marque pelo menos um cliente');return}
+  if(!window.JSZip){toast('Não foi possível montar o .zip agora. Tente de novo em instantes.');return}
+  const mod=S.coMod||'todos',ms=mod==='todos'?Object.keys(CO_MODELOS):[mod],z=new JSZip();let n=0;
+  for(let i=0;i<L.length;i++){toast(`Gerando ${i+1} de ${L.length}…`);for(const a of await coArquivos(L[i],ms,S.coFmt||'png')){z.file((ms.length>1?CO_MODELOS[a.m].pasta+'/':'')+a.nome,a.blob);n++}}
+  if(!n){toast('Nenhum comunicado se aplica aos clientes marcados');return}
+  await baixar(`Comunicados ${ano} - ${n} arquivo(s).zip`,await z.generateAsync({type:'blob'}));
+}
+if(!EQUIPE){
+  ICON.eye=ICON.eye||'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>';ICON.comunic='<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>';
+  const i=PAGES.findIndex(p=>p[0]==='clientes');PAGES.splice(i+1,0,['comunic','Comunicados']);TITLES.comunic='Comunicados';VIEWS.comunic=()=>vComunic();buildNav();
+  /* Ajuste anual: botão que abre Comunicados filtrado pelo ano e pelos clientes com ajuste */
+  const _va=vAjuste;vAjuste=function(){return _va().replace('<button class="btn primary" data-act="ajAplicar"','<button class="btn" data-act="ajComunic">'+ic('comunic')+'Gerar comunicado</button><button class="btn primary" data-act="ajAplicar"')};
+  main.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(!t)return;const a=t.dataset.act;
+    if(a==='ajComunic'){e.preventDefault();const ano=+(S.ajAno||ajAnoPadrao());const ids=ajLinhas(ano).filter(x=>!x.fora).map(x=>x.c.id);S.coAno=ano;S.coSel=ids;S.coMarc=ids;S.tab='comunic';render();window.scrollTo(0,0)}
+    else if(a==='coVer'){e.preventDefault();coVer(t.dataset.id)}
+    else if(a==='coBaixar'){e.preventDefault();coBaixarUm(t.dataset.id).catch(er=>{console.error(er);toast('Não foi possível gerar o arquivo')})}
+    else if(a==='coZip'){e.preventDefault();coZip().catch(er=>{console.error(er);toast('Não foi possível gerar o .zip')})}
+    else if(a==='coTodos'){e.preventDefault();S.coSel=null;render()}});
+  main.addEventListener('input',e=>{const t=e.target;if(!t.matches('[data-act="coQ"]'))return;S.coQ=t.value;clearTimeout(window._coq);window._coq=setTimeout(()=>{const p=t.selectionStart;render();const f=main.querySelector('[data-act="coQ"]');if(f){f.focus();f.setSelectionRange(p,p)}},250)});
+  main.addEventListener('change',e=>{const t=e.target,ano=+(S.coAno||ajAnoPadrao());
+    if(t.matches('[data-act="coAno"]')){S.coAno=+t.value;S.coSel=null;S.coMarc=[];render();return}
+    if(t.matches('[data-act="coMod"]')){S.coMod=t.value;render();return}
+    if(t.matches('[data-act="coFmt"]')){S.coFmt=t.value;render();return}
+    if(t.matches('[data-act="coFiltro"]')){S.coFiltro=t.value;render();return}
+    if(t.matches('[data-act="coVenc"]')){if(t.value){S._acao='Comunicados: vencimento do adicional';coSalvar(ano,{venc:t.value})}render();return}
+    if(t.matches('[data-act="coMarcTodos"]')){const ids=[...main.querySelectorAll('[data-comarc]')].map(i=>i.dataset.comarc);const m=new Set(S.coMarc||[]);ids.forEach(id=>t.checked?m.add(id):m.delete(id));S.coMarc=[...m];render();return}
+    if(t.dataset.comarc){const m=new Set(S.coMarc||[]);t.checked?m.add(t.dataset.comarc):m.delete(t.dataset.comarc);S.coMarc=[...m];render();return}
+    if(t.dataset.coenv){const p={env:t.value};const r=coCfg(ano).reg[t.dataset.coenv]||{};if(t.value&&!r.canal)p.canal='WhatsApp';coReg(ano,t.dataset.coenv,p);render();return}
+    if(t.dataset.cocanal){coReg(ano,t.dataset.cocanal,{canal:t.value});render();return}
+    if(t.dataset.coresp){coReg(ano,t.dataset.coresp,{resp:t.value});render();return}
+  });
+}
+/* Movimentações: filtro do adicional (13º) do ano em aberto, pago ou atrasado */
+{const _mf=movFiltradas;movFiltradas=function(){const s=S.mStatus||'';if(!s.startsWith('ad-'))return _mf();
+  const y=(S.mym||curYM).slice(0,4);let ms=allMovs().filter(m=>m.tipo==='Receita'&&isHon(m.grupo)&&is13m(m)&&dRef(m).startsWith(y));
+  if(s==='ad-pago')ms=ms.filter(m=>m.status==='Pago');else if(s==='ad-atrasado')ms=ms.filter(vencido);else ms=ms.filter(m=>m.status!=='Pago'&&!vencido(m));
+  if(S.mConta)ms=ms.filter(m=>contaDe(m)===S.mConta);
+  if(S.mBusca){const q=norm(S.mBusca);ms=ms.filter(m=>norm(m.descricao).includes(q)||norm(m.grupo).includes(q))}
+  return ms.sort((a,b)=>dRef(a).localeCompare(dRef(b))||norm(a.descricao).localeCompare(norm(b.descricao)))};
+ const _vm=vMov;vMov=function(){const y=(S.mym||curYM).slice(0,4);return _vm().replace("<option value=\"vencidos\"",`<option value="ad-aberto"${S.mStatus==='ad-aberto'?' selected':''}>Adicional ${y}: em aberto</option><option value="ad-atrasado"${S.mStatus==='ad-atrasado'?' selected':''}>Adicional ${y}: atrasado</option><option value="ad-pago"${S.mStatus==='ad-pago'?' selected':''}>Adicional ${y}: pago</option><option value="vencidos"`)}}
+
 /* ================= DESIGN 2027: menu agrupado, busca rápida (Ctrl+K) e botão Novo =================
    Só interface: usa as mesmas telas e funções de sempre, não grava nada por conta própria. */
 const NAV_GRUPOS=[
   ['Início',['painel','hoje','pend']],
   ['Financeiro',['mov','fluxo','contas','orc','dre','ind','sim','imp']],
-  ['Clientes',['clientes','fat','svc']],
+  ['Clientes',['clientes','comunic','fat','svc']],
   ['Fiscal e rotinas',['obrig','robos','equipe']],
   ['Sistema',['cfgp','usuarios']]
 ];
