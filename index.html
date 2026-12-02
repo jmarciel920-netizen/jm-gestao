@@ -6342,7 +6342,7 @@ function robSync(force){
 function robCli(id,patch){const cfgR=robCfg(),c=cliById(id);if(!c)return;
   const cur=(cfgR.clientes||{})[id]||{};
   const n={...cur,...patch,nome:c.nome||'',cnpj:dig(c.cpf_cnpj),ie:dig(c.insc_estadual)};
-  if(!n.icms&&!n.xml&&!n.cert&&!n.das){const cl={...cfgR.clientes};delete cl[id];salvarRob('config',{...cfgR,clientes:cl})}
+  if(!n.icms&&!n.xml&&!n.cert&&!n.das&&!n.pgdas){const cl={...cfgR.clientes};delete cl[id];salvarRob('config',{...cfgR,clientes:cl})}
   else salvarRob('config',{...cfgR,clientes:{...(cfgR.clientes||{}),[id]:n}})}
 
 /* pedidos de pareamento (computador querendo se ligar) */
@@ -6351,12 +6351,12 @@ function robEscutar(){if(_robEsc||!store.db)return;_robEsc=true;
   try{store.db.collection('robos_pedidos').onSnapshot(s=>{robPedidos=s.docs.map(d=>({...d.data(),uid:d.id}));if(S.tab==='robos')render()},()=>{})}catch(e){}
   try{store.db.collection('robos_acesso').onSnapshot(s=>{robAcessos=s.docs.map(d=>({...d.data(),uid:d.id}));if(S.tab==='robos')render()},()=>{})}catch(e){}}
 
-function robTabs(){return `<div class="bar-tools"><div class="subtabs" role="group" aria-label="Visão">${[['painel','Painel'],['icms','Guias de ICMS'],['xml','XMLs de compras'],['das','DAS MEI'],['cad','Clientes e horários']].map(([k,n])=>`<button data-act="robV" data-v="${k}" aria-pressed="${S.robV===k}">${n}</button>`).join('')}</div></div>`}
+function robTabs(){return `<div class="bar-tools"><div class="subtabs" style="max-width:100%;overflow-x:auto;flex-wrap:nowrap" role="group" aria-label="Visão">${[['painel','Painel'],['icms','Guias de ICMS'],['xml','XMLs de compras'],['das','DAS MEI'],['conf','Conferência Receita'],['cad','Clientes e horários']].map(([k,n])=>`<button data-act="robV" data-v="${k}" aria-pressed="${S.robV===k}">${n}</button>`).join('')}</div></div>`}
 
 function vRobos(){robEscutar();setTimeout(()=>robSync(false),0);
   const v=S.robV;
   return ph('Robôs fiscais','Download de XML de compras e consulta de guias de ICMS, feitos pelo agente no PC do escritório')+robTabs()+
-    (v==='das'?robVDas():v==='icms'?robVIcms():v==='xml'?robVXml():v==='cad'?robVCad():robVPainel());}
+    (v==='das'?robVDas():v==='conf'?robVConf():v==='icms'?robVIcms():v==='xml'?robVXml():v==='cad'?robVCad():robVPainel());}
 
 function robStatusPanel(){
   const a=robAg(),on=robOnline();
@@ -6590,6 +6590,7 @@ main.addEventListener('change',e=>{if(S.tab!=='robos')return;const t=e.target;
   if(t.dataset.rcfg){const C=robCfg();const k=t.dataset.rcfg;
     if(k==='trib'){const s=new Set(C.tributos);t.checked?s.add(t.value):s.delete(t.value);if(!s.size){toast('Escolha ao menos um tributo');t.checked=true;return}salvarRob('config',{...C,tributos:[...s].sort()})}
     else if(k==='icmsDias'){const ds=[...new Set(t.value.split(/[^\d]+/).map(Number).filter(n=>n>=1&&n<=28))].sort((a,b)=>a-b);if(!ds.length){toast('Informe dias entre 1 e 28');return}salvarRob('config',{...C,icmsDias:ds})}
+    else if(k==='confDias'){const ds=[...new Set(t.value.split(/[^\d]+/).map(Number).filter(n=>n>=1&&n<=28))].sort((a,b)=>a-b);if(!ds.length){toast('Informe dias entre 1 e 28');return}salvarRob('config',{...C,confDias:ds})}
     else if(k==='xmlHoras'){const hs=[...new Set((t.value.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/g)||[]).map(h=>h.padStart(5,'0')))].sort();if(!hs.length){toast('Informe horários como 07:40, 13:40');return}salvarRob('config',{...C,xmlHoras:hs})}
     else salvarRob('config',{...C,[k]:t.value});
     toast('Salvo — o PC usa na próxima rodada');render()}
@@ -6599,6 +6600,88 @@ main.addEventListener('change',e=>{if(S.tab!=='robos')return;const t=e.target;
 /* aviso no menu quando há guia de ICMS no mês ou PC pedindo autorização */
 {const _r2=render;render=function(){const r=_r2.apply(this,arguments);try{const el=document.querySelector('.nav[data-tab="robos"] span');if(el){const d=robIcmsDoc(robRefs()[0]||refAnt());const n=(d?.itens||[]).filter(x=>x.situacao==='TEM GUIA').length;const p=robPedidos.filter(x=>!robAcessos.some(y=>y.uid===x.uid)).length;
   el.innerHTML='Robôs fiscais'+(n?` <span class="chip fora" style="margin-left:4px;padding:0 6px" title="clientes com guia de ICMS">${n}</span>`:'')+(p?` <span class="chip saz" style="margin-left:4px;padding:0 6px" title="computador aguardando autorização">!</span>`:'')}}catch(err){}return r}}
+
+/* ---------- Conferência pela Receita: PGDAS-D transmitido e DAS pago (Integra Contador, só consulta) ----------
+   O agente do PC grava robos/conf_AAAA-MM {itens:[{clienteId,cnpj,sist:'pgdas',situacao,numero,transmissao,dasPago}]}.
+   Esta página (do dono) marca a obrigação como feita e conferida quando a Receita confirma a transmissão.
+   O robô continua sem ver nem gravar obrigações, valores ou honorários. */
+const robConfRefs=()=>Object.keys(S.rob).filter(k=>/^conf_\d{4}-\d{2}$/.test(k)).map(k=>isoRef(k.slice(5))).sort((a,b)=>refIso(b).localeCompare(refIso(a)));
+const robEhSN=c=>/simples/i.test(String(c.regime||''))&&!robEhMei(c);
+const tplPgdas=()=>typeof obrTpl==='function'?obrTpl().find(t=>/^pgdas/i.test(t.nome||'')||t.id==='pgdas'):null;
+function robVConf(){
+  const C=robCfg(),cl=C.clientes||{},a=robAg(),refs=robConfRefs();
+  const ref=S.robConfRef&&(refs.includes(S.robConfRef)||S.robConfRef===refAnt())?S.robConfRef:(refs[0]||refAnt());
+  const d=S.rob['conf_'+refIso(ref)];const itens=[...(d?.itens||[])].filter(x=>x.sist==='pgdas');
+  const ord={'sem acesso':0,'erro':1,'não transmitida':2,'transmitida':3};itens.sort((x,y)=>(ord[x.situacao]??1)-(ord[y.situacao]??1)||String(x.nome).localeCompare(String(y.nome),'pt-BR'));
+  const n=s=>itens.filter(x=>x.situacao===s).length,abertos=itens.filter(x=>x.situacao==='transmitida'&&x.dasPago===false).length;
+  const sns=clientes().filter(c=>(c.status==='Ativo'&&robEhSN(c))||cl[c.id]?.pgdas).sort((x,y)=>String(x.nome).localeCompare(String(y.nome),'pt-BR'));
+  const nMarc=Object.values(cl).filter(x=>x.pgdas).length;const velho=a&&a.versao&&+a.versao<1.4;
+  const chip=x=>x.situacao==='transmitida'?'<span class="chip ok" style="margin:0">transmitida</span>':`<span class="chip ${x.situacao==='não transmitida'?'man':'fora'}" style="margin:0">${esc(x.situacao)}</span>`;
+  const tp=tplPgdas();
+  return `${velho||(a&&a.integra===false)?`<div class="panel" style="margin:12px 0;border-color:color-mix(in srgb,var(--warning) 50%,var(--border))"><h3>${velho?'Atualize o agente do PC (versão 1.4)':'Falta configurar o Integra Contador no PC'}</h3><p class="hint" style="margin:0">${velho?'Esta consulta precisa do agente 1.4. Os arquivos novos já foram colocados na pasta dos robôs; ele passa a usar na próxima rodada.':'No computador do escritório, abra "9 - Configurar Integra Contador".'}</p></div>`:''}
+  <div class="cols eq" style="margin-top:12px"><div class="panel"><h3>Consultar agora</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <label style="display:flex;gap:6px;align-items:center">Competência <input type="text" id="robConfRef" value="${esc(ref)}" style="width:90px" inputmode="numeric" aria-label="Competência mm/aaaa"></label>
+      <button class="btn primary" data-act="robConfRodar">Consultar</button><button class="btn" data-act="robConfRodar" data-forcar="1" title="Consulta de novo também quem já está confirmado">Consultar todos de novo</button></div>
+    <p class="hint" style="margin:0">Cada consulta custa cerca de R$ 0,24 no Serpro. Quem já está transmitido e com o DAS pago não é consultado de novo.</p></div>
+  <div class="panel"><h3>Consulta automática</h3><p class="hint">Nos dias escolhidos o PC consulta a competência anterior. Do dia 21 em diante, também confere se o DAS foi pago.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><label class="fl">Dias do mês<input type="text" data-rcfg="confDias" value="${esc((C.confDias||[10,16,20,25]).join(', '))}" style="width:130px"></label>
+    <label class="fl">Hora<input type="time" data-rcfg="confHora" value="${esc(C.confHora||'17:00')}"></label></div>
+    ${a?.proximo?.conf&&nMarc?`<p class="hint" style="margin:8px 0 0">Próxima consulta: ${esc(a.proximo.conf)}</p>`:''}</div></div>
+  <div class="bar-tools" style="margin-top:4px"><label>Competência <select data-act="robConfSel">${[...new Set([...refs,ref])].sort((x,y)=>refIso(y).localeCompare(refIso(x))).map(r=>`<option${r===ref?' selected':''}>${r}</option>`).join('')}</select></label></div>
+  ${d?`<div class="sumline"><span><b>${n('transmitida')}</b> transmitida(s)</span><span><b>${n('não transmitida')}</b> não transmitida(s)</span>${n('sem acesso')?`<span><b>${n('sem acesso')}</b> sem procuração</span>`:''}${abertos?`<span class="neg"><b>${abertos}</b> com DAS em aberto</span>`:''}<span>Atualizado ${dtHora(d.atualizado)}</span></div>
+  <div class="tscroll"><table class="cards"><thead><tr><th class="l">Cliente</th><th class="l">Situação</th><th class="l">Declaração</th><th class="l">DAS</th><th class="l">No sistema</th></tr></thead><tbody>
+  ${itens.map(x=>{const k=tp&&x.clienteId?x.clienteId+'|'+tp.id+'|'+refIso(ref):'';const o=k?oDaChave(k):null;const f=o?feito(+o.venc.slice(0,4),k):null;
+    return `<tr><td><span class="lname">${esc(x.nome||x.cnpj)}</span><div class="muted" style="font-size:12px">${esc(fmtDoc(x.cnpj))}</div></td>
+    <td class="l" data-l="Situação">${chip(x)}${x.mensagem?`<div class="muted" style="font-size:12px;max-width:360px">${esc(x.mensagem)}</div>`:''}${x.malha?`<div class="neg" style="font-size:12px">malha: ${esc(x.malha)}</div>`:''}</td>
+    <td class="l" data-l="Declaração">${x.numero?`${esc(x.numero)}<div class="muted" style="font-size:12px">${x.transmissao?dtHora(x.transmissao):''}${x.retificada?' (retificada)':''}</div>`:'—'}</td>
+    <td class="l" data-l="DAS">${x.dasPago===true?'<span class="chip ok" style="margin:0">pago</span>':x.dasPago===false?'<span class="chip fora" style="margin:0">em aberto</span>':'—'}</td>
+    <td class="l" data-l="No sistema">${f&&f.conf?'<span class="chip ok" style="margin:0">✓✓ conferida</span>':f?'feita, falta conferir':x.situacao==='transmitida'?'marca na próxima abertura':'—'}</td></tr>`}).join('')}
+  </tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nenhuma consulta de ${esc(ref)} ainda</h2><p>Marque os clientes do Simples abaixo e use "Consultar", ou espere a consulta automática.</p></div>`}
+  <div class="panel" style="margin-top:16px"><h3>Clientes do Simples Nacional <small>${nMarc} marcado(s)</small></h3>
+    <p class="hint">Cada cliente precisa ter dado procuração eletrônica no e-CAC para a JM Gestão (serviços do Simples Nacional). Sem ela, a consulta volta "sem acesso".</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn small" data-act="robConfTodos">Marcar todos do Simples ativos</button></div>
+    ${sns.length?`<div class="tscroll"><table class="cards"><thead><tr><th class="l">Cliente</th><th class="l">CNPJ</th><th>Conferir PGDAS-D</th></tr></thead><tbody>
+    ${sns.map(c=>`<tr><td><span class="lname">${esc(c.nome)}</span>${c.status!=='Ativo'?'<span class="chip man">inativo</span>':''}</td><td class="l" data-l="CNPJ">${esc(c.cpf_cnpj||'sem CNPJ')}</td>
+      <td data-l="Conferir PGDAS-D"><input type="checkbox" data-rcli="pgdas" data-id="${esc(c.id)}"${cl[c.id]?.pgdas?' checked':''}${dig(c.cpf_cnpj).length===14?'':' disabled title="Sem CNPJ no cadastro"'} aria-label="Conferir PGDAS-D de ${esc(c.nome)}"></td></tr>`).join('')}</tbody></table></div>`
+    :'<p class="hint">Nenhum cliente do Simples Nacional no cadastro.</p>'}</div>`}
+main.addEventListener('click',e=>{if(S.tab!=='robos'||S.robV!=='conf')return;const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
+  if(a==='robConfRodar'){const r=(document.getElementById('robConfRef')?.value||'').trim();if(!/^(0[1-9]|1[0-2])\/\d{4}$/.test(r)){toast('Competência no formato mm/aaaa');return}
+    if(!Object.values(robCfg().clientes||{}).some(x=>x.pgdas)){toast('Marque ao menos um cliente na lista abaixo');return}
+    S.robConfRef=r;robPedir('conf',{ref:r,...(b.dataset.forcar?{forcar:true}:{})})}
+  else if(a==='robConfTodos'){const C=robCfg(),cl={...C.clientes};let n=0;
+    for(const c of clientes().filter(c=>c.status==='Ativo'&&robEhSN(c)&&dig(c.cpf_cnpj).length===14)){if(cl[c.id]?.pgdas)continue;cl[c.id]={...(cl[c.id]||{}),pgdas:true,nome:c.nome||'',cnpj:dig(c.cpf_cnpj),ie:dig(c.insc_estadual)};n++}
+    salvarRob('config',{...C,clientes:cl});toast(`${n} cliente(s) marcado(s)`);render()}});
+main.addEventListener('change',e=>{if(S.tab!=='robos'||S.robV!=='conf')return;const t=e.target;if(t.dataset.act==='robConfSel'){S.robConfRef=t.value;render()}});
+/* aplica o resultado nas obrigações: transmitida na Receita = feita (na data da transmissão) e conferida, com o nº da declaração */
+let _crSig='';
+function confReceitaAplicar(){
+  if(typeof LOADED==='undefined'||!LOADED.has('robos')||!LOADED.has('obrigacoes')||typeof oDaChave!=='function')return;
+  const tp=tplPgdas();if(!tp)return;
+  const docs=Object.keys(S.rob).filter(k=>/^conf_\d{4}-\d{2}$/.test(k));
+  const sig=docs.map(k=>k+':'+(S.rob[k].atualizado||'')).join('|');if(!docs.length||sig===_crSig)return;
+  const ys=new Set(),nomes=[];
+  for(const k of docs){const comp=k.slice(5);
+    for(const x of S.rob[k].itens||[]){if(x.sist!=='pgdas'||x.situacao!=='transmitida'||!x.clienteId)continue;
+      const key=x.clienteId+'|'+tp.id+'|'+comp,o=oDaChave(key);if(!o)continue;const y=o.venc.slice(0,4);
+      if(typeof excluida==='function'&&excluida(+y,key))continue;
+      const d=obgDoc(y);d.feitos=d.feitos||{};let f=d.feitos[key];
+      if(f&&f.em&&f.conf)continue;
+      const ts=new Date().toISOString();
+      if(!f||!f.em)f=d.feitos[key]={em:String(x.transmissao||'').slice(0,10)||todayISO,ts,...quemFez(),auto:'receita'};
+      if(x.numero&&!f.rec)f.rec=x.numero;
+      f.conf={em:todayISO,ts,...quemFez(),auto:'receita',obs:'Transmissão confirmada pela Receita (robô)'};
+      ys.add(y);nomes.push(o.c.nome)}}
+  _crSig=sig;
+  if(nomes.length){S._acao=`Conferência pela Receita: ${nomes.length} PGDAS-D`;ys.forEach(y=>salvar('obrigacoes',y));render();toast(`${nomes.length} PGDAS-D confirmado(s) pela Receita e conferido(s)`)}
+}
+setInterval(()=>{try{confReceitaAplicar()}catch(e){console.error(e)}},30000);setTimeout(()=>{try{confReceitaAplicar()}catch(e){console.error(e)}},6000);
+/* Pendências: DAS do Simples vencido sem pagamento, segundo a Receita */
+{const _p=pendencias;pendencias=function(){const P=_p();try{const tp=tplPgdas();const it=[];
+  for(const k of Object.keys(S.rob).filter(k=>/^conf_\d{4}-\d{2}$/.test(k))){for(const x of S.rob[k].itens||[]){if(x.sist!=='pgdas'||x.situacao!=='transmitida'||x.dasPago!==false)continue;
+    const o=tp&&x.clienteId?oDaChave(x.clienteId+'|'+tp.id+'|'+k.slice(5)):null;if(o&&o.venc>=todayISO)continue;
+    it.push({t:`${x.nome}, DAS do Simples ${isoRef(k.slice(5))}`,m:`A Receita não mostrava pagamento na consulta de ${dtHora(x.em)}${o?`; venceu em ${dBR(o.venc)}`:''}. Avise o cliente para não pagar multa maior`,b:x.clienteId?`<button class="btn small" data-act="pCli" data-id="${esc(x.clienteId)}">Abrir ficha</button>`:''})}}
+  if(it.length)P.unshift({sec:'DAS do Simples vencido sem pagamento (Receita)',itens:it})}catch(e){console.error(e)}return P}}
 setTimeout(()=>{try{robEscutar()}catch(e){}},3000);
 }
 
@@ -7083,7 +7166,7 @@ function decorarConf(){
   main.querySelectorAll('button[data-act="obgTog"]').forEach(b=>{
     if(b.dataset.cfd)return;b.dataset.cfd='1';const y=b.dataset.y,k=b.dataset.k;
     const cf=conferida(y,k);
-    if(cf){const t=b.textContent;b.insertAdjacentHTML('afterend',`<button class="st confok" data-act="obgDesconf" data-y="${esc(y)}" data-k="${esc(k)}" title="Conferida em ${dBR(cf.em)}${nomePor(cf.por)?' por '+esc(nomePor(cf.por)):''}${(feito(+y,k)||{}).por&&cf.por===(feito(+y,k)||{}).por?' (pela mesma pessoa que fez)':''}${(feito(+y,k)||{}).rec?', recibo '+esc(feito(+y,k).rec):''}${cf.obs?': '+esc(cf.obs):''}. Clique para desfazer">✓✓ ${t.length>6?'Conferida':'Conf.'}</button>`);return}
+    if(cf){const t=b.textContent;b.insertAdjacentHTML('afterend',`<button class="st confok" data-act="obgDesconf" data-y="${esc(y)}" data-k="${esc(k)}" title="Conferida em ${dBR(cf.em)}${nomePor(cf.por)?' por '+esc(nomePor(cf.por)):''}${(feito(+y,k)||{}).por&&cf.por===(feito(+y,k)||{}).por?' (pela mesma pessoa que fez)':''}${(feito(+y,k)||{}).rec?', recibo '+esc(feito(+y,k).rec):''}${cf.obs?': '+esc(cf.obs):''}. Clique para desfazer">✓✓ ${cf.auto==='receita'?'Receita':t.length>6?'Conferida':'Conf.'}</button>`);return}
     if(precisaConf(y,k)){const o=oDaChave(k),urg=o&&o.venc<=addDays(todayISO,1);b.insertAdjacentHTML('afterend',`<button class="st conf${urg?' urg':''}" data-act="obgConf" data-y="${esc(y)}" data-k="${esc(k)}" title="${urg?'Feita e ainda não conferida: vence '+(o.venc<todayISO?'já passou':o.venc===todayISO?'hoje':'amanhã')+'. ':''}Fazer a segunda checagem">Conferir</button>`)}
   });
   /* grupos (Tarefas do dia): botão para conferir todas do grupo */
