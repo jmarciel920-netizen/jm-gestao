@@ -7132,11 +7132,14 @@ const cliMensal=c=>c&&c.status==='Ativo'&&!ehPropria(c)&&!c.permuta&&perDe(c)===
 function honSig(){let n=0,v=0,p=0,d=0;for(const k in S.mov)for(const m of S.mov[k].itens||[]){n++;v+=+m.valor||0;if(m.status==='Pago')p++;d+=(+String(m.data||'').replace(/\D/g,'')||0)%9973+(m.descricao||'').length}return n+'|'+Math.round(v*100)+'|'+p+'|'+d}
 const _honMemo={};function honMemo(nome,f){const sig=honSig();const c=_honMemo[nome];if(c&&c.sig===sig&&c.cl===clientes()&&c.cf===cfg()&&c.d===todayISO)return c.v;const v=f();_honMemo[nome]={sig,cl:clientes(),cf:cfg(),d:todayISO,v};return v}
 function checagensHon(){return honMemo('chk',checagensHon0)}
+/* meses em que o cliente não deve honorário (permuta, ficou fora, sem mensalidade, antes do início): cfg().honIsento[cid][ym]={m,obs,em} */
+const HON_ISENTO_MOT=[['permuta','Permuta'],['fora','Cliente ficou fora'],['semhon','Sem honorário mensal'],['inicio','Antes do início da cobrança'],['outro','Outro motivo']];
+const honIsento=(cid,ym)=>{const r=(cfg().honIsento||{})[cid];return r&&r[ym]||null};
 function checagensHon0(){
   const M=honMapa(),out={semLanc:[],dobro:[],adDobro:[]};
   const meses=[addMonths(todayISO,-1).slice(0,7),curYM];
   for(const c of clientes()){if(!cliMensal(c))continue;const ent=ajEntrada(c);
-    for(const ym of meses){if(ent&&ent>ym)continue;const o=M.get(c.id+'|'+ym);if(!o||!o.men.length)out.semLanc.push({c,ym,v:+cliEm(c,ym).honorario||+c.honorario_mensal})}}
+    for(const ym of meses){if(ent&&ent>ym)continue;if(honIsento(c.id,ym))continue;const o=M.get(c.id+'|'+ym);if(!o||!o.men.length)out.semLanc.push({c,ym,v:+cliEm(c,ym).honorario||+c.honorario_mensal})}}
   const adAno=new Map();
   for(const [k,o] of M){const [cid,ym]=k.split('|');const c=cliById(cid);if(!c)continue;
     const ok=cfg().dupHonOk||{},real=m=>!NAO_DUP_RE.test(m.descricao||'')&&(+m.valor||0)>=10;
@@ -7149,7 +7152,7 @@ function checagensHon0(){
   const nm=ms=>ms.map(m=>`${m.descricao} ${brl2(m.valor)} (${dBR(m.data)}${m.status==='Pago'?', pago':''})`).join('; ');
   add('Adicional (13º) lançado em dobro no mesmo mês',H.adDobro.map(x=>({t:`${x.c.nome}, adicional com vencimento em ${mesAno(x.y)}`,m:`${x.ms.length} lançamentos: ${nm(x.ms)}. Se não for parcelamento combinado, exclua o repetido`,b:`<button class="btn small primary" data-act="pMovId" data-id="${esc(x.ms[x.ms.length-1].id)}">Abrir o último</button><button class="btn small" data-act="pDupOk" data-ch="${esc(x.ch)}">Está certo assim</button>`})));
   add('Honorário lançado em dobro no mesmo mês',H.dobro.map(x=>({t:`${x.c.nome}, ${mesAno(x.ym)}`,m:`${x.ms.length} lançamentos: ${nm(x.ms)}`,b:`<button class="btn small primary" data-act="pMovId" data-id="${esc(x.ms[x.ms.length-1].id)}">Abrir o último</button><button class="btn small" data-act="pDupOk" data-ch="${esc(x.ch)}">Está certo assim</button>`})));
-  add('Honorário do mês ainda não lançado',H.semLanc.sort((a,b)=>a.ym.localeCompare(b.ym)||a.c.nome.localeCompare(b.c.nome,'pt-BR')).map(x=>({t:`${x.c.nome}, ${mesAno(x.ym)}`,m:`Cliente mensal ativo sem honorário com vencimento em ${mesAno(x.ym)} (${brl2(x.v)}). Use Gerar honorários, que não repete quem já tem`,b:`<button class="btn small" data-act="pCli" data-id="${esc(x.c.id)}">Abrir ficha</button>`})));
+  add('Honorário do mês ainda não lançado',H.semLanc.sort((a,b)=>a.ym.localeCompare(b.ym)||a.c.nome.localeCompare(b.c.nome,'pt-BR')).map(x=>({t:`${x.c.nome}, ${mesAno(x.ym)}`,m:`Cliente mensal ativo sem honorário com vencimento em ${mesAno(x.ym)} (${brl2(x.v)}). Use Gerar honorários, que não repete quem já tem`,b:`<button class="btn small" data-act="pCli" data-id="${esc(x.c.id)}">Abrir ficha</button><button class="btn small" data-act="honIsentoAbrir" data-id="${esc(x.c.id)}" data-ano="${x.ym.slice(0,4)}" data-ym="${x.ym}">Não deve este mês</button>`})));
   return P}}
 if(!EQUIPE)main.addEventListener('click',e=>{const b=e.target.closest('[data-act="pDupOk"]');if(!b)return;e.preventDefault();S._acao='Pendências: lançamento conferido';setCfg({dupHonOk:{...(cfg().dupHonOk||{}),[b.dataset.ch]:todayISO}});render();toast('Ok, esse aviso não aparece mais')});
 
@@ -7160,11 +7163,12 @@ function inadLinhas0(ano){
   const out=[];if(!fimYM)return out;
   for(const c of clientes()){if(ehPropria(c)||c.permuta||perDe(c)!=='mensal')continue;
     const ent=ajEntrada(c);let ini=ano+'-01';if(ent&&ent>ini)ini=ent;
-    const r={c,esp:0,pago:0,atr:0,aberto:0,semLanc:[]};
+    const r={c,esp:0,pago:0,atr:0,aberto:0,semLanc:[],isentos:[]};
     for(let ym=ini;ym<=fimYM;ym=addMonths(ym+'-01',1).slice(0,7)){
       const o=M.get(c.id+'|'+ym),men=o?o.men:[];
       for(const m of men){const v=+m.valor||0;if(m.status==='Pago')r.pago+=v;else if(vencido(m))r.atr+=v;else r.aberto+=v}
       if(c.status!=='Ativo'&&!men.length)continue;
+      if(!men.length&&honIsento(c.id,ym)){r.isentos.push(ym);continue}
       const h=+cliEm(c,ym).honorario||0;if(!h&&!men.length)continue;
       r.esp+=men.length?men.reduce((a,m)=>a+(+m.valor||0),0):h;if(!men.length)r.semLanc.push(ym)}
     r.falta=r.semLanc.reduce((a,ym)=>a+(+cliEm(c,ym).honorario||0),0);
@@ -7184,7 +7188,7 @@ function vInad(){
   </section>
   <div class="bar-tools"><label><input type="checkbox" data-act="inTodos"${S.inTodos?' checked':''}> Mostrar também os clientes em dia</label><span class="muted" style="font-size:12px">Meses fechados até ${fim}${ano===nowY?' (o mês atual ainda está em curso)':''}. Adicional (13º) fica de fora.</span></div>
   <div class="tscroll"><table><thead><tr><th class="l">Cliente (${soProb.length})</th><th>Esperado</th><th>Recebido</th><th>Em atraso</th><th>Sem lançamento</th><th class="l">Meses sem lançamento</th><th></th></tr></thead><tbody>
-  ${soProb.map(r=>`<tr><td class="l"><span class="lname">${esc(r.c.nome)}</span>${r.c.status!=='Ativo'?' <span class="chip">inativo</span>':''}</td><td>${brl2(r.esp)}</td><td class="vr">${brl2(r.pago)}</td><td class="${r.atr>0.005?'neg':''}">${brl2(r.atr)}</td><td class="${r.falta>0.005?'neg':''}">${brl2(r.falta)}</td><td class="l" style="font-size:12px">${r.semLanc.map(ym=>MESES[+ym.slice(5,7)-1]).join(', ')||'—'}</td>
+  ${soProb.map(r=>`<tr><td class="l"><span class="lname">${esc(r.c.nome)}</span>${r.c.status!=='Ativo'?' <span class="chip">inativo</span>':''}</td><td>${brl2(r.esp)}</td><td class="vr">${brl2(r.pago)}</td><td class="${r.atr>0.005?'neg':''}">${brl2(r.atr)}</td><td class="${r.falta>0.005?'neg':''}">${brl2(r.falta)}</td><td class="l" style="font-size:12px">${r.semLanc.map(ym=>MESES[+ym.slice(5,7)-1]).join(', ')||'—'}${r.isentos.length?`<div class="muted" style="font-size:11px">não deve: ${r.isentos.map(ym=>MESES[+ym.slice(5,7)-1]).join(', ')}</div>`:''}${r.semLanc.length||r.isentos.length?` <button class="linkbtn" data-act="honIsentoAbrir" data-id="${esc(r.c.id)}" data-ano="${ano}" style="color:var(--primary);font-size:12px">${r.semLanc.length?'Não deve':'Editar'}</button>`:''}</td>
     <td style="white-space:nowrap;text-align:right"><button class="btn small" data-act="pCliI" data-id="${esc(r.c.id)}">Ficha</button>${r.atr>0.005?waBtn(r.c,allMovs().filter(m=>m.tipo==='Receita'&&isHon(m.grupo)&&!is13m(m)&&clienteDe(m)===r.c.id&&vencido(m)),true):''}</td></tr>`).join('')||'<tr><td colspan="7" class="l muted">Nenhum cliente com atraso ou mês sem lançamento.</td></tr>'}
   </tbody></table></div>
   <p class="hint" style="margin-top:10px">"Sem lançamento" é o honorário que deveria existir pelo cadastro e não foi gerado: ele não aparece como atrasado em lugar nenhum. Gere em Movimentações, Gerar honorários (não repete quem já tem) ou registre que o cliente não deve aquele mês.</p>`;
@@ -7195,6 +7199,26 @@ if(!EQUIPE){
   main.addEventListener('click',e=>{const b=e.target.closest('[data-act="pCliI"]');if(b){e.preventDefault();openCli(b.dataset.id)}});
   main.addEventListener('change',e=>{const t=e.target;if(t.matches('[data-act="inAno"]')){S.inAno=+t.value;render()}else if(t.matches('[data-act="inTodos"]')){S.inTodos=t.checked;render()}});
 }
+
+function openHonIsento(cid,ano,ymPre){
+  const c=cliById(cid);if(!c)return;const atual={...((cfg().honIsento||{})[cid]||{})};const fim=+ano===nowY?curYM:ano+'-12';
+  const meses=[];for(let i=1;i<=12;i++){const ym=ano+'-'+pad(i);if(ym<=fim)meses.push(ym)}
+  const M=honMapa(),tem=ym=>{const o=M.get(cid+'|'+ym);return o&&o.men.length};
+  const sel=new Set(Object.keys(atual).filter(k=>k.startsWith(ano+'-')));if(ymPre)sel.add(ymPre);
+  dlg.innerHTML=`<div class="dhead"><div><h3>Meses que ${esc(c.nome)} não deve</h3><div class="muted" style="font-size:13px">Esses meses saem da inadimplência e do aviso de honorário não lançado. Nada é apagado.</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  <div class="dbody"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px">${meses.map(ym=>`<label style="display:flex;gap:6px;align-items:center;color:var(--fg)"><input type="checkbox" data-hiym="${ym}"${sel.has(ym)?' checked':''}${tem(ym)?' disabled':''}> ${mesAno(ym)}${tem(ym)?' <span class="muted" style="font-size:11px">(lançado)</span>':atual[ym]?` <span class="muted" style="font-size:11px">(${esc((HON_ISENTO_MOT.find(x=>x[0]===atual[ym].m)||[0,'outro'])[1].toLowerCase())})</span>`:''}</label>`).join('')}</div>
+    <div class="fgrid" style="margin-top:12px"><label>Motivo<select data-hi="m">${HON_ISENTO_MOT.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label><label>Observação (opcional)<input type="text" data-hi="obs" placeholder="Ex.: permuta pelo serviço de pintura"></label></div>
+    <p class="hint" style="margin:8px 0 0">O motivo vale para os meses marcados agora. Para voltar a cobrar um mês, desmarque.</p></div>
+  <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-hisave>${ic('check')}Salvar</button></span></div>`;
+  dlg.onclick=e=>{if(e.target.closest('[data-close]')){dlg.close();return}
+    if(!e.target.closest('[data-hisave]'))return;
+    const m=dlg.querySelector('[data-hi="m"]').value,obs=dlg.querySelector('[data-hi="obs"]').value.trim();const novo={...atual};
+    dlg.querySelectorAll('[data-hiym]').forEach(i=>{const ym=i.dataset.hiym;if(i.disabled)return;if(i.checked){if(!novo[ym]||!sel.has(ym)||ym===ymPre)novo[ym]={m,...(obs?{obs}:{}),em:todayISO};}else delete novo[ym]});
+    const todos={...(cfg().honIsento||{})};if(Object.keys(novo).length)todos[cid]=novo;else delete todos[cid];
+    S._acao='Honorários: meses que '+c.nome+' não deve';setCfg({honIsento:todos});dlg.close();render();toast('Salvo')};
+  dlg.showModal();
+}
+if(!EQUIPE)main.addEventListener('click',e=>{const b=e.target.closest('[data-act="honIsentoAbrir"]');if(!b)return;e.preventDefault();e.stopPropagation();openHonIsento(b.dataset.id,b.dataset.ano,b.dataset.ym)},true);
 
 /* ---------- Comunicados: WhatsApp com mensagem pronta (registra o envio) ---------- */
 function coMsgWa(x,ano){
