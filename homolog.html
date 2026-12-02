@@ -7128,29 +7128,34 @@ function honMapa(){
   return M;
 }
 const cliMensal=c=>c&&c.status==='Ativo'&&!ehPropria(c)&&!c.permuta&&perDe(c)==='mensal'&&+c.honorario_mensal>0;
-function checagensHon(){
+/* cache: refaz só quando lançamentos, clientes ou configuração mudam (o selo de Pendências roda a cada tela) */
+function honSig(){let n=0,v=0,p=0,d=0;for(const k in S.mov)for(const m of S.mov[k].itens||[]){n++;v+=+m.valor||0;if(m.status==='Pago')p++;d+=(+String(m.data||'').replace(/\D/g,'')||0)%9973+(m.descricao||'').length}return n+'|'+Math.round(v*100)+'|'+p+'|'+d}
+const _honMemo={};function honMemo(nome,f){const sig=honSig();const c=_honMemo[nome];if(c&&c.sig===sig&&c.cl===clientes()&&c.cf===cfg()&&c.d===todayISO)return c.v;const v=f();_honMemo[nome]={sig,cl:clientes(),cf:cfg(),d:todayISO,v};return v}
+function checagensHon(){return honMemo('chk',checagensHon0)}
+function checagensHon0(){
   const M=honMapa(),out={semLanc:[],dobro:[],adDobro:[]};
   const meses=[addMonths(todayISO,-1).slice(0,7),curYM];
   for(const c of clientes()){if(!cliMensal(c))continue;const ent=ajEntrada(c);
     for(const ym of meses){if(ent&&ent>ym)continue;const o=M.get(c.id+'|'+ym);if(!o||!o.men.length)out.semLanc.push({c,ym,v:+cliEm(c,ym).honorario||+c.honorario_mensal})}}
   const adAno=new Map();
   for(const [k,o] of M){const [cid,ym]=k.split('|');const c=cliById(cid);if(!c)continue;
-    const ok=cfg().dupHonOk||{};const men=o.men.filter(m=>!NAO_DUP_RE.test(m.descricao||''));if(men.length>=2&&!ok[cid+'|'+ym])out.dobro.push({c,ym,ms:men,ch:cid+'|'+ym});
-    const ad=o.ad.filter(m=>!NAO_DUP_RE.test(m.descricao||''));if(ad.length){const ka=cid+'|'+ym.slice(0,4);adAno.set(ka,[...(adAno.get(ka)||[]),...ad])}}
-  for(const [k,ms] of adAno)if(ms.length>=2&&!(cfg().dupHonOk||{})['ad|'+k]){const [cid,y]=k.split('|');out.adDobro.push({c:cliById(cid),y,ms,ch:'ad|'+k})}
+    const ok=cfg().dupHonOk||{},real=m=>!NAO_DUP_RE.test(m.descricao||'')&&(+m.valor||0)>=10;
+    const men=o.men.filter(real);if(men.length>=2&&!ok[cid+'|'+ym])out.dobro.push({c,ym,ms:men,ch:cid+'|'+ym});
+    const ad=o.ad.filter(real);if(ad.length>=2&&!ok['ad|'+cid+'|'+ym])out.adDobro.push({c,y:ym,ms:ad,ch:'ad|'+cid+'|'+ym})}
   return out;
 }
 {const _p=pendencias;pendencias=function(){const P=_p();let H;try{H=checagensHon()}catch(e){console.error(e);return P}
   const add=(sec,itens)=>{if(itens.length)P.unshift({sec,itens})};
   const nm=ms=>ms.map(m=>`${m.descricao} ${brl2(m.valor)} (${dBR(m.data)}${m.status==='Pago'?', pago':''})`).join('; ');
-  add('Adicional (13º) lançado mais de uma vez no ano',H.adDobro.map(x=>({t:`${x.c.nome}, adicional ${x.y}`,m:`${x.ms.length} lançamentos: ${nm(x.ms)}. Se não for parcelamento combinado, exclua o repetido`,b:`<button class="btn small primary" data-act="pMovId" data-id="${esc(x.ms[x.ms.length-1].id)}">Abrir o último</button><button class="btn small" data-act="pDupOk" data-ch="${esc(x.ch)}">Está certo assim</button>`})));
+  add('Adicional (13º) lançado em dobro no mesmo mês',H.adDobro.map(x=>({t:`${x.c.nome}, adicional com vencimento em ${mesAno(x.y)}`,m:`${x.ms.length} lançamentos: ${nm(x.ms)}. Se não for parcelamento combinado, exclua o repetido`,b:`<button class="btn small primary" data-act="pMovId" data-id="${esc(x.ms[x.ms.length-1].id)}">Abrir o último</button><button class="btn small" data-act="pDupOk" data-ch="${esc(x.ch)}">Está certo assim</button>`})));
   add('Honorário lançado em dobro no mesmo mês',H.dobro.map(x=>({t:`${x.c.nome}, ${mesAno(x.ym)}`,m:`${x.ms.length} lançamentos: ${nm(x.ms)}`,b:`<button class="btn small primary" data-act="pMovId" data-id="${esc(x.ms[x.ms.length-1].id)}">Abrir o último</button><button class="btn small" data-act="pDupOk" data-ch="${esc(x.ch)}">Está certo assim</button>`})));
   add('Honorário do mês ainda não lançado',H.semLanc.sort((a,b)=>a.ym.localeCompare(b.ym)||a.c.nome.localeCompare(b.c.nome,'pt-BR')).map(x=>({t:`${x.c.nome}, ${mesAno(x.ym)}`,m:`Cliente mensal ativo sem honorário com vencimento em ${mesAno(x.ym)} (${brl2(x.v)}). Use Gerar honorários, que não repete quem já tem`,b:`<button class="btn small" data-act="pCli" data-id="${esc(x.c.id)}">Abrir ficha</button>`})));
   return P}}
 if(!EQUIPE)main.addEventListener('click',e=>{const b=e.target.closest('[data-act="pDupOk"]');if(!b)return;e.preventDefault();S._acao='Pendências: lançamento conferido';setCfg({dupHonOk:{...(cfg().dupHonOk||{}),[b.dataset.ch]:todayISO}});render();toast('Ok, esse aviso não aparece mais')});
 
 /* ---------- Clientes > Inadimplência (só administrador) ---------- */
-function inadLinhas(ano){
+function inadLinhas(ano){return honMemo('inad'+ano,()=>inadLinhas0(ano))}
+function inadLinhas0(ano){
   const M=honMapa();const fimYM=ano<nowY?ano+'-12':ano>nowY?null:addMonths(todayISO,-1).slice(0,7);
   const out=[];if(!fimYM)return out;
   for(const c of clientes()){if(ehPropria(c)||c.permuta||perDe(c)!=='mensal')continue;
