@@ -6996,7 +6996,7 @@ function vHoje2(){
   ${corpo}`;
 }
 vHoje=function(){if(S.hDia&&S.hDia!==todayISO)return vDia(S.hDia);return vHoje2()};
-main.addEventListener('click',e=>{const b=e.target.closest('[data-act="hIr"],[data-act="hModo"],[data-act="feitoAbrir"]');if(!b)return;e.preventDefault();e.stopPropagation();const a=b.dataset.act;
+main.addEventListener('click',e=>{if(e.target.closest('[data-act="verConcl"]'))return;const b=e.target.closest('[data-act="hIr"],[data-act="hModo"],[data-act="feitoAbrir"]');if(!b)return;e.preventDefault();e.stopPropagation();const a=b.dataset.act;
   if(a==='feitoAbrir'){S.feitoAbrir=true;render();setTimeout(()=>main.querySelector('[data-feitoem]')?.focus(),0);return}
   if(a==='hModo'){S.hModo=b.dataset.v;render();return}
   const al=b.dataset.alvo;
@@ -7007,6 +7007,88 @@ main.addEventListener('click',e=>{const b=e.target.closest('[data-act="hIr"],[da
   if(el){el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1200)}});
 main.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.kpi-link')){e.preventDefault();e.target.click()}});
 main.addEventListener('toggle',e=>{const d=e.target;if(d.matches&&d.matches('.h-rot'))S.hRotOpen=d.open},true);
+
+
+/* ================= CONFERÊNCIA DUPLA DAS OBRIGAÇÕES COM MULTA =================
+   Feita -> Conferida. Vale para obrigações que não são rotina interna, marcadas como feitas a partir de CONF_DESDE.
+   Fica no mesmo registro da obrigação: S.obg[ano].feitos[chave].conf = {em, ts, por, rec, obs}. Qualquer pessoa pode conferir. */
+const CONF_DESDE=()=>cfg().conferDesde||'2026-12-02';
+const tplDaChave=k=>{const id=String(k).split('|')[1];return obrTpl().find(t=>t.id===id)};
+function precisaConf(y,k){const f=feito(+y,k);if(!f||f.conf)return false;const t=tplDaChave(k);return !!t&&!obgRotina(t)&&f.em>=CONF_DESDE()}
+const conferida=(y,k)=>{const f=feito(+y,k);return f&&f.conf&&f.conf.em?f.conf:null};
+function aConferir(){
+  const out=[];const mp=obrigPorChave();
+  for(const [y,doc] of Object.entries(S.obg||{}))for(const [k,f] of Object.entries(doc.feitos||{})){if(f&&f.em&&!f.conf&&f.em>=CONF_DESDE()&&precisaConf(y,k)){const o=mp.get(y+'§'+k);if(o)out.push({y,k,o,f})}}
+  return out.sort((a,b)=>a.o.t.nome.localeCompare(b.o.t.nome)||a.o.c.nome.localeCompare(b.o.c.nome,'pt-BR'));
+}
+const nomePor=id=>{if(!id||typeof S.usu==='undefined'||!S.usu)return'';const u=S.usu[id];return u&&typeof nomeU==='function'?nomeU(u):''};
+function openConf(itens){
+  const mp=obrigPorChave();const L=itens.map(x=>({...x,o:x.o||mp.get(x.y+'§'+x.k),f:feito(+x.y,x.k)})).filter(x=>x.o&&x.f);
+  if(!L.length){toast('Nada para conferir');return}
+  const um=L.length===1,o=L[0].o;const D={ok:false,rec:um?(L[0].f.rec||''):'',obs:''};
+  dlg.innerHTML=`<div class="dhead"><div><h3>${um?'Conferir '+esc(o.t.nome):'Conferir '+L.length+' obrigações'}</h3><div class="muted" style="font-size:13px">Segunda checagem antes de considerar entregue</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  <div class="dbody">
+    <ul class="list" style="max-height:260px;overflow:auto">${L.map(x=>`<li><div class="grow"><div class="t">${esc(x.o.c.nome)} <span class="muted">${esc(x.o.t.nome)}, competência ${x.o.comp.includes('-')?mesAno(x.o.comp):esc(x.o.comp)}</span></div><div class="m">vence ${dBR(x.o.venc)}; feita em ${dBR(x.f.em)}${nomePor(x.f.por)?' por '+esc(nomePor(x.f.por)):''}${x.f.em>x.o.venc?' <span class="neg">(depois do vencimento)</span>':''}</div></div></li>`).join('')}</ul>
+    <div class="fgrid" style="margin-top:12px">
+      ${um?`<label>Nº do recibo ou protocolo (opcional)<input type="text" data-cf="rec" value="${esc(D.rec)}" placeholder="Ex.: número do recibo da entrega"></label>`:''}
+      <label${um?'':' style="grid-column:1/-1"'}>Observação (opcional)<input type="text" data-cf="obs" placeholder="Ex.: guia enviada ao cliente por WhatsApp"></label>
+    </div>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:14px;color:var(--fg)"><input type="checkbox" data-cf="ok"> <span>Conferi${um?'':' todas'}: a entrega foi transmitida, com competência e valores certos, e a guia está correta.</span></label>
+  </div>
+  <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-cfsave disabled>${ic('check')}Confirmar conferência</button></span></div>`;
+  dlg.oninput=dlg.onchange=e=>{const k=e.target.dataset.cf;if(!k)return;D[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;const b=dlg.querySelector('[data-cfsave]');if(b)b.disabled=!D.ok};
+  dlg.onclick=e=>{
+    if(e.target.closest('[data-close]')){dlg.close();return}
+    if(e.target.closest('[data-cfsave]')&&D.ok){
+      const ys=new Set();S._acao=um?`Conferência: ${o.t.nome}, ${o.c.nome}`:`Conferência de ${L.length} obrigações`;
+      for(const x of L){const doc=obgDoc(x.y);const f=doc.feitos[x.k];if(!f||!f.em)continue;
+        f.conf={em:todayISO,ts:new Date().toISOString(),...quemFez(),...(String(D.obs).trim()?{obs:String(D.obs).trim()}:{})};
+        if(um&&String(D.rec).trim())f.rec=String(D.rec).trim();ys.add(x.y)}
+      ys.forEach(y=>salvar('obrigacoes',y));dlg.close();render();toast(um?'Conferida.':`${L.length} obrigações conferidas.`)}
+  };
+  dlg.showModal();
+}
+function desfazerConf(y,k){const f=feito(+y,k);if(!f||!f.conf)return;if(!confirm('Desfazer a conferência desta obrigação? Ela volta para "A conferir".'))return;S._acao='Conferência desfeita';delete obgDoc(y).feitos[k].conf;salvar('obrigacoes',y);render()}
+/* marca na tela, em qualquer lista de obrigações: botão Conferir ou selo Conferida */
+(()=>{const st=document.createElement('style');st.textContent=`
+.st.conf{border-color:var(--warning);color:var(--warning);background:color-mix(in srgb,var(--warning) 10%,transparent)}
+.st.confok{border-color:var(--rec);color:var(--rec)}
+.cfwrap{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}`;document.head.appendChild(st)})();
+function decorarConf(){
+  if(!main)return;
+  main.querySelectorAll('button[data-act="obgTog"]').forEach(b=>{
+    if(b.dataset.cfd)return;b.dataset.cfd='1';const y=b.dataset.y,k=b.dataset.k;
+    const cf=conferida(y,k);
+    if(cf){const t=b.textContent;b.insertAdjacentHTML('afterend',`<button class="st confok" data-act="obgDesconf" data-y="${esc(y)}" data-k="${esc(k)}" title="Conferida em ${dBR(cf.em)}${nomePor(cf.por)?' por '+esc(nomePor(cf.por)):''}${cf.obs?': '+esc(cf.obs):''}. Clique para desfazer">✓✓ ${t.length>6?'Conferida':'Conf.'}</button>`);return}
+    if(precisaConf(y,k))b.insertAdjacentHTML('afterend',`<button class="st conf" data-act="obgConf" data-y="${esc(y)}" data-k="${esc(k)}" title="Fazer a segunda checagem">Conferir</button>`);
+  });
+  /* grupos (Tarefas do dia): botão para conferir todas do grupo */
+  main.querySelectorAll('details.tk').forEach(d=>{if(d.dataset.cfd)return;d.dataset.cfd='1';
+    const bs=[...d.querySelectorAll('[data-act="obgConf"]')];if(bs.length<2)return;
+    const sm=d.querySelector('summary');if(!sm)return;
+    sm.insertAdjacentHTML('beforeend',`<button class="btn small" data-act="obgConfGrupo" data-keys="${esc(bs.map(x=>x.dataset.y+'§'+x.dataset.k).join('¦'))}">Conferir ${bs.length}</button>`)});
+}
+{const _r=render;render=function(){const r=_r.apply(this,arguments);try{decorarConf()}catch(e){console.error(e)}return r}}
+main.addEventListener('click',e=>{const b=e.target.closest('[data-act="obgConf"],[data-act="obgConfGrupo"],[data-act="obgDesconf"],[data-act="confTodas"]');if(!b)return;e.preventDefault();e.stopPropagation();const a=b.dataset.act;
+  if(a==='obgConf')openConf([{y:b.dataset.y,k:b.dataset.k}]);
+  else if(a==='obgDesconf')desfazerConf(b.dataset.y,b.dataset.k);
+  else if(a==='confTodas')openConf(aConferir());
+  else openConf(b.dataset.keys.split('¦').map(s=>{const [y,k]=s.split('§');return{y,k}}))},true);
+/* Tarefas do dia: cartão "A conferir" e bloco no Foco de hoje */
+function blocoConferir(){
+  const L=aConferir();if(!L.length)return'';
+  const g=new Map();for(const x of L){const a=g.get(x.o.t.nome)||[];a.push(x);g.set(x.o.t.nome,a)}
+  return `<h4 style="color:var(--warning)">A conferir (${L.length}) <button class="btn small" data-act="confTodas" style="margin-left:8px">Conferir todas</button></h4>
+    <ul class="list">${[...g.entries()].map(([n,l])=>`<li><div class="grow"><div class="t">${esc(n)} <span class="muted">${l.length} cliente${l.length>1?'s':''}</span></div><div class="m">${l.slice(0,6).map(x=>esc(x.o.c.nome)).join(', ')}${l.length>6?` e mais ${l.length-6}`:''}</div></div><button class="btn small" data-act="obgConfGrupo" data-keys="${esc(l.map(x=>x.y+'§'+x.k).join('¦'))}">Conferir ${l.length}</button></li>`).join('')}</ul>`;
+}
+{const _v=vHoje2;vHoje2=function(){let h=_v();const n=aConferir().length;
+  h=h.replace(/<div class="kpi kpi-link" role="button" tabindex="0" data-act="hIr" data-alvo="concl">[\s\S]*?<\/section>/,m=>{
+    const nConc=(m.match(/<div class="v[^"]*">(\d+)<\/div>/)||[])[1]||'0';
+    return kpiLink(stat('A conferir',String(n),`obrigações feitas, falta a 2ª checagem. <button class="linkbtn" data-act="verConcl" data-d="${todayISO}" style="color:var(--primary)">${nConc} concluída(s) hoje</button>`,'check',n?'w':'a'),'conf')+'\n  </section>'});
+  const b=blocoConferir();
+  if(b){h=h.replace(/(<div class="panel tk-sec h-foco" id="h-foco"><h3>Foco de hoje <small>)(\d+)(<\/small><\/h3>)/,(m,a,c,z)=>a+(+c+n)+z+b);h=h.replace('<div class="h-ok">','<div class="h-ok" hidden>')}
+  return h}}
+main.addEventListener('click',e=>{if(e.target.closest('[data-act="verConcl"]'))return;const b=e.target.closest('[data-act="hIr"][data-alvo="conf"]');if(!b)return;e.stopPropagation();const el=document.getElementById('h-foco');if(S.hModo==='cliente'){S.hModo='prazo';render()}(document.getElementById('h-foco')||el)?.scrollIntoView({behavior:'smooth',block:'start'})},true);
 
 /* ================= DESIGN 2027: menu agrupado, busca rápida (Ctrl+K) e botão Novo =================
    Só interface: usa as mesmas telas e funções de sempre, não grava nada por conta própria. */
