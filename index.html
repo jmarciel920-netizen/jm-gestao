@@ -3125,7 +3125,7 @@ function obrigDoCliente(c){
 function openObgCfg(){
   let L=JSON.parse(JSON.stringify(obrTpl())).map(t=>t.nome==='Obrigação sem nome'?{...t,nome:''}:t);
   const draw=()=>{dlg.innerHTML=`<div class="dhead"><div><h3>Configurar obrigações</h3><div class="muted" style="font-size:13px">Dia: número, U para o último dia útil, ou D10 para o 10º dia útil. Defasagem: meses entre a competência e o vencimento.</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
-  <div class="dbody"><div class="tscroll"><table><thead><tr><th>Obrigação</th><th class="l">Regimes</th><th class="l">Frequência</th><th>Dia</th><th>Mês (anual)</th><th>Defasagem</th><th class="l">Dia não útil</th><th class="l">Padrão</th></tr></thead><tbody>
+  <div class="dbody"><div class="tscroll"><table><thead><tr><th>Obrigação</th><th class="l">Regimes</th><th class="l">Frequência</th><th>Dia</th><th>Mês (anual)</th><th>Defasagem</th><th class="l">Dia não útil</th><th class="l">Padrão</th><th class="l">Rotina interna</th></tr></thead><tbody>
   ${L.map((t,k)=>`<tr><td><span style="display:flex;gap:4px;align-items:center"><button class="icon" data-odel="${k}" aria-label="Excluir ${esc(t.nome||'obrigação sem nome')}" title="Excluir esta obrigação">${ic('trash')}</button><input type="text" data-o="${k}" data-f="nome" value="${esc(t.nome)}" placeholder="Nome obrigatório" style="width:150px${t.nome?'':';border-color:var(--destructive)'}"></span></td>
     <td class="l" style="white-space:normal;min-width:180px">${REGIMES.map(r=>`<label style="display:inline-flex;gap:4px;margin-right:8px;font-size:12px"><input type="checkbox" data-o="${k}" data-reg="${esc(r)}"${(t.regimes||[]).includes(r)?' checked':''}>${esc(r)}</label>`).join('')}</td>
     <td class="l"><select data-o="${k}" data-f="freq">${['mensal','trimestral','anual'].map(f=>`<option${f===t.freq?' selected':''}>${f}</option>`).join('')}</select></td>
@@ -3134,9 +3134,10 @@ function openObgCfg(){
     <td><input type="number" min="0" max="12" data-o="${k}" data-f="offset" value="${+t.offset||0}" style="width:60px"></td>
     <td class="l"><select data-o="${k}" data-f="ajuste"><option value="anterior"${t.ajuste!=='proximo'?' selected':''}>antecipa</option><option value="proximo"${t.ajuste==='proximo'?' selected':''}>prorroga</option></select></td>
     <td class="l"><label style="display:flex;gap:4px;font-size:12px"><input type="checkbox" data-o="${k}" data-f="padrao"${t.padrao?' checked':''}>todos</label></td>
+    <td class="l"><label style="display:flex;gap:4px;font-size:12px" title="Rotina interna, sem multa: fica fora das atrasadas e vai para o bloco Rotinas"><input type="checkbox" data-o="${k}" data-f="rotina"${(typeof obgRotina==='function'?obgRotina(t):t.rotina)?' checked':''}>sem multa</label></td>
 </tr>`).join('')}
   </tbody></table></div>
-  <p class="hint" style="margin-top:10px">"Todos" liga a obrigação para todo cliente do regime; desmarcado, ela só vale para quem você ligar na ficha do cliente (por exemplo, FGTS para quem tem empregado).</p>
+  <p class="hint" style="margin-top:10px">"Sem multa" marca rotinas internas (XML, lembretes, conferências): elas saem das atrasadas em Tarefas do dia e ficam num bloco próprio. "Todos" liga a obrigação para todo cliente do regime; desmarcado, ela só vale para quem você ligar na ficha do cliente (por exemplo, FGTS para quem tem empregado).</p>
   <label class="fl" style="max-width:260px;margin:12px 0">Controlar a partir de<input type="date" id="obgDesde" value="${obgDesde()}"></label>
   <button class="btn small" data-oadd>${ic('plus')}Nova obrigação</button> <button class="btn small" data-oreset>Restaurar padrão</button></div>
   <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-save>Salvar</button></span></div>`};
@@ -3144,7 +3145,7 @@ function openObgCfg(){
   dlg.oninput=null;
   dlg.onchange=e=>{const x=e.target,k=+x.dataset.o;if(isNaN(k))return;const t=L[k];
     if(x.dataset.reg){t.regimes=x.checked?[...new Set([...(t.regimes||[]),x.dataset.reg])]:(t.regimes||[]).filter(r=>r!==x.dataset.reg);return}
-    const f=x.dataset.f;if(f==='padrao')t.padrao=x.checked;else if(f==='offset')t.offset=+x.value||0;else if(f==='mes')t.mes=+x.value||null;else t[f]=x.value.trim();
+    const f=x.dataset.f;if(f==='padrao')t.padrao=x.checked;else if(f==='rotina')t.rotina=x.checked;else if(f==='offset')t.offset=+x.value||0;else if(f==='mes')t.mes=+x.value||null;else t[f]=x.value.trim();
     if(f==='freq')draw()};
   dlg.onclick=e=>{
     if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
@@ -3702,7 +3703,7 @@ main.addEventListener('click',e=>{
     case 'oView':S.oView=b.dataset.v;render();break;
     case 'cobAll':S.cobAll=!S.cobAll;render();break;
     case 'recAll':S.recAll=!S.recAll;render();break;
-    case 'obgGrupo':{e.preventDefault();e.stopPropagation();const ks=b.dataset.keys.split('¦').map(x=>x.split('§'));S._acao=`${ks.length} obrigação(ões) marcada(s) como feita(s)`;const ys=new Set();ks.forEach(([y,k])=>{marcaObg(y,k,true);ys.add(y)});ys.forEach(y=>salvar('obrigacoes',y));render();break}
+    case 'obgGrupo':{e.preventDefault();e.stopPropagation();const ks=b.dataset.keys.split('¦').map(x=>x.split('§'));if(ks.length>1&&!confirm(`Marcar ${ks.length} obrigações como feitas${diaFeito()!==todayISO?' em '+dBR(diaFeito()):''}?\n\nDá para desfazer pelo histórico de alterações.`))break;S._acao=`${ks.length} obrigação(ões) marcada(s) como feita(s)`;const ys=new Set();ks.forEach(([y,k])=>{marcaObg(y,k,true);ys.add(y)});ys.forEach(y=>salvar('obrigacoes',y));render();break}
   }
 });
 main.addEventListener('submit',e=>{
@@ -6862,6 +6863,150 @@ if(!EQUIPE){
   if(S.mBusca){const q=norm(S.mBusca);ms=ms.filter(m=>norm(m.descricao).includes(q)||norm(m.grupo).includes(q))}
   return ms.sort((a,b)=>dRef(a).localeCompare(dRef(b))||norm(a.descricao).localeCompare(norm(b.descricao)))};
  const _vm=vMov;vMov=function(){const y=(S.mym||curYM).slice(0,4);return _vm().replace("<option value=\"vencidos\"",`<option value="ad-aberto"${S.mStatus==='ad-aberto'?' selected':''}>Adicional ${y}: em aberto</option><option value="ad-atrasado"${S.mStatus==='ad-atrasado'?' selected':''}>Adicional ${y}: atrasado</option><option value="ad-pago"${S.mStatus==='ad-pago'?' selected':''}>Adicional ${y}: pago</option><option value="vencidos"`)}}
+
+
+/* ================= TAREFAS DO DIA 2027: prazo legal x rotina, foco de hoje, visão por cliente =================
+   Só reorganiza a tela: usa as mesmas obrigações, tarefas e lançamentos, e os mesmos botões de marcar. */
+const ROTINA_RE=/xml|lembrete|vence hoje|confer|extrato|baixar|envio|enviar|cobran[cç]a/i;
+const obgRotina=t=>t&&(t.rotina===true||(t.rotina===undefined&&ROTINA_RE.test(t.nome||'')));
+function quadroTar(){try{const v=localStorage.getItem('jm-tarview');if(v)return v!=='lista'}catch(e){}return window.innerWidth>=700}
+(()=>{const st=document.createElement('style');st.textContent=`
+.kpi-link{cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.kpi-link:hover,.kpi-link:focus-visible{border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 15%,transparent);outline:none}
+.h-avisos{display:flex;flex-direction:column;gap:0;padding:6px 14px;margin-bottom:14px;border-color:color-mix(in srgb,var(--warning) 40%,var(--border))}
+.h-avisos .tk-row{padding:8px 0;border-bottom:1px solid var(--border)}.h-avisos .tk-row:last-child{border-bottom:0}
+.h-foco{border-color:color-mix(in srgb,var(--primary) 35%,var(--border))}
+.h-foco h4{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted-fg);margin:14px 0 6px;font-weight:600}
+.h-foco h4:first-of-type{margin-top:4px}.h-foco h4.neg{color:var(--destructive)}
+.h-ok{display:flex;gap:10px;align-items:center;padding:10px 0;color:var(--muted-fg)}
+.h-cli>summary{list-style:none;display:flex;gap:10px;align-items:center;cursor:pointer;padding:10px 0}
+.h-cli>summary::-webkit-details-marker{display:none}
+.h-cli{border-bottom:1px solid var(--border)}.h-cli:last-child{border-bottom:0}
+.h-tags{display:flex;gap:6px;flex-wrap:wrap}
+.h-rot>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tk-row .grow{min-width:0}.tk-row .t{white-space:normal;overflow-wrap:anywhere}.tk-row .t .chip{white-space:nowrap}
+@media (max-width:700px){.h-rot>summary .btn{margin-left:0!important;white-space:normal;text-align:left}.h-cli>summary{flex-wrap:wrap}
+.h-kpis{grid-template-columns:1fr 1fr!important;gap:10px}.h-kpis .kpi{padding:12px 14px}.h-kpis .kpi .v{font-size:22px}.h-kpis .kpi .ic{display:none}.h-kpis .kpi:last-child{grid-column:1/-1}
+details.tk>summary{flex-wrap:wrap}details.tk>summary .prog{display:none}details.tk>summary .grow{flex:1 1 200px}details.tk>summary .btn{margin-left:auto}}.h-rot>summary::-webkit-details-marker{display:none}
+.h-rot>summary h3{margin:0}
+.kb-foot select{height:26px;font-size:11.5px;border:0;border-radius:999px;background:var(--muted-bg);padding:0 22px 0 10px;max-width:140px}
+.kb-card{padding:9px 10px;gap:4px}.kb-card .t{font-size:13.5px}
+.flash{animation:hflash 1.2s}@keyframes hflash{0%{box-shadow:0 0 0 4px color-mix(in srgb,var(--primary) 35%,transparent)}100%{box-shadow:none}}
+.feitolink{font-size:12.5px;color:var(--muted-fg)}`;document.head.appendChild(st)})();
+/* data de conclusão: escondida até ser pedida */
+S.feitoAbrir=S.feitoAbrir||false;
+{const _fb=feitoBar;feitoBar=function(){if(diaFeito()!==todayISO||S.feitoAbrir)return _fb();return `<button type="button" class="linkbtn feitolink" data-act="feitoAbrir" title="Marcar tarefas e obrigações como feitas em outro dia">Concluir com outra data</button>`}}
+function dadosHoje2(){
+  const D=dadosHoje(),pend=o=>!['feito','excluida'].includes(obgStatus(o));
+  const L=o=>!obgRotina(o.t),R=o=>obgRotina(o.t);
+  const legAtr=D.obAtr.filter(L),legHoje=D.obHoje.filter(o=>L(o)&&pend(o)),legProx=D.obProx.filter(o=>L(o)&&pend(o));
+  const rotAtr=D.obAtr.filter(R),rotHoje=D.obHoje.filter(o=>R(o)&&pend(o)),rotProx=D.obProx.filter(o=>R(o)&&pend(o));
+  const pagAtr=D.pagar.filter(m=>m.data<todayISO),pagHoje=D.pagar.filter(m=>m.data===todayISO);
+  return{...D,legAtr,legHoje,legProx,rotAtr,rotHoje,rotProx,pagAtr,pagHoje,
+    nAtr:legAtr.length+D.tAtr.length+pagAtr.length,nHoje:legHoje.length+D.tHoje.length+pagHoje.length,
+    nProx:legProx.length+D.tProx.length+D.pagarProx.length,nRot:rotAtr.length+rotHoje.length};
+}
+const kpiLink=(h,alvo)=>h.replace('<div class="kpi">',`<div class="kpi kpi-link" role="button" tabindex="0" data-act="hIr" data-alvo="${alvo}">`);
+function avisosSistema(){
+  const it=[];const ub=ultimaBaixa(),dub=ub?Math.round((new Date(todayISO)-new Date(ub))/864e5):null;
+  if(ub&&dub>10)it.push(`<li class="tk-row"><span class="tk-ic late">${ic('upload')}</span><div class="grow"><div class="t">Atualizar movimentações</div><div class="m">último pagamento ou recebimento registrado em ${dBR(ub)}, há ${dub} dias</div></div><button class="btn small primary" data-act="ofxImport">Importar extrato</button></li>`);
+  const bk=backupInfo();if(bk.atrasado&&!EQUIPE)it.push(`<li class="tk-row"><span class="tk-ic late">${ic('download')}</span><div class="grow"><div class="t">Fazer backup do sistema</div><div class="m">${bk.u?`último em ${dBR(bk.u)}, há ${bk.d} dias`:'nenhum backup baixado'}</div></div><button class="btn small primary" data-act="backup">Baixar backup</button></li>`);
+  if(!EQUIPE&&typeof avisoNF==='function'){const nf=avisoNF();if(nf)it.push(nf)}
+  return it.length?`<ul class="list panel h-avisos" aria-label="Avisos do sistema">${it.join('')}</ul>`:'';
+}
+function blocoFoco(X){
+  const sec=(tit,html,neg)=>html?`<h4${neg?' class="neg"':''}>${tit}</h4>${html}`:'';
+  const tl=l=>!l.length?'':quadroTar()?`<p class="hint" style="margin:0 0 4px">${l.map(t=>esc(t.titulo)).slice(0,4).join(' · ')}${l.length>4?` e mais ${l.length-4}`:''}. <button class="linkbtn" data-act="hIr" data-alvo="quadro" style="color:var(--primary)">Ver no quadro</button></p>`:`<ul class="list">${l.map(itemTarefa).join('')}</ul>`;
+  const corpo=[
+    sec(`Obrigações vencidas (${X.legAtr.length})`,grupoObrig(X.legAtr).map(blocoObrig).join(''),1),
+    sec(`Tarefas atrasadas (${X.tAtr.length})`,tl(X.tAtr),1),
+    sec(`Contas a pagar em atraso`,blocoMovs('pag-atr','Contas a pagar em atraso',X.pagAtr),1),
+    sec(`Obrigações que vencem hoje (${X.legHoje.length})`,grupoObrig(X.legHoje).map(blocoObrig).join('')),
+    sec(`Tarefas de hoje (${X.tHoje.length})`,tl(X.tHoje)),
+    sec('Contas a pagar hoje',blocoMovs('pag-hoje','Contas a pagar hoje',X.pagHoje))].join('');
+  return `<div class="panel tk-sec h-foco" id="h-foco"><h3>Foco de hoje <small>${X.nAtr+X.nHoje}</small></h3>
+    ${corpo||`<div class="h-ok"><span class="tk-ic ok">${ic('check')}</span>Nada vencido nem vencendo hoje. Veja os próximos 7 dias abaixo.</div>`}</div>`;
+}
+function blocoRotinas(X){
+  const todas=[...X.rotAtr,...X.rotHoje,...X.rotProx];if(!todas.length)return'';
+  const atr=X.rotAtr;const keys=atr.map(o=>o.venc.slice(0,4)+'§'+o.key).join('¦');
+  return `<details class="panel tk-sec h-rot" id="h-rot"${S.hRotOpen?' open':''}><summary><h3>Rotinas internas <small>${X.nRot} pendente${X.nRot===1?'':'s'}</small></h3><span class="muted" style="font-size:13px">sem multa: XML, lembretes e conferências</span>
+    ${atr.length?`<button class="btn small" data-act="obgGrupo" data-keys="${esc(keys)}" style="margin-left:auto">Marcar as ${atr.length} atrasadas como feitas</button>`:''}</summary>
+    ${grupoObrig(todas).map(blocoObrig).join('')}
+    <p class="hint" style="margin-top:8px">Quais obrigações são rotina interna se escolhe em Obrigações, Configurar obrigações.</p></details>`;
+}
+function visaoCliente(X){
+  const q=S.hBusca?norm(S.hBusca):'';const mp=new Map();
+  const get=c=>{let x=mp.get(c.id);if(!x){x={c,atr:[],hoje:[],prox:[],rot:0,tar:[],cob:[]};mp.set(c.id,x)}return x};
+  X.legAtr.forEach(o=>get(o.c).atr.push(o));X.legHoje.forEach(o=>get(o.c).hoje.push(o));X.legProx.forEach(o=>get(o.c).prox.push(o));
+  [...X.rotAtr,...X.rotHoje].forEach(o=>get(o.c).rot++);
+  tarefas().filter(t=>!t.feito_em&&t.cliente_id).forEach(t=>{const c=cliById(t.cliente_id);if(c)get(c).tar.push(t)});
+  if(!EQUIPE)X.cobrar.forEach(m=>{const c=cliById(clienteDe(m));if(c)get(c).cob.push(m)});
+  let L=[...mp.values()].filter(x=>!q||norm(x.c.nome).includes(q));
+  const peso=x=>x.atr.length*100+x.tar.filter(tarAtrasada).length*50+x.hoje.length*20+(x.cob.length?10:0)+x.prox.length+x.tar.length;
+  L.sort((a,b)=>peso(b)-peso(a)||a.c.nome.localeCompare(b.c.nome,'pt-BR'));
+  const liO=o=>`<li><button class="st ${obgStatus(o)==='atrasado'?'venc':'pend'}" data-act="obgTog" data-k="${esc(o.key)}" data-y="${o.venc.slice(0,4)}">${obgStatus(o)==='atrasado'?'Atrasada':'Pendente'}</button><div class="grow"><div class="t">${esc(o.t.nome)} <span class="muted">${esc(o.comp)}</span></div><div class="m">${o.venc<todayISO?`<span class="neg">venceu ${dBR(o.venc)}</span>`:o.venc===todayISO?'vence hoje':'vence '+dBR(o.venc)}</div></div></li>`;
+  const rows=L.map(x=>{const cobT=x.cob.reduce((a,m)=>a+(+m.valor||0),0),tl=x.tar.filter(tarAtrasada).length;
+    const tags=[x.atr.length?`<span class="chip fora">${x.atr.length} vencida${x.atr.length>1?'s':''}</span>`:'',x.hoje.length?`<span class="chip saz">${x.hoje.length} hoje</span>`:'',x.prox.length?`<span class="chip">${x.prox.length} em 7 dias</span>`:'',x.tar.length?`<span class="chip ${tl?'venc':'info'}">${x.tar.length} tarefa${x.tar.length>1?'s':''}${tl?`, ${tl} atrasada${tl>1?'s':''}`:''}</span>`:'',x.rot?`<span class="chip">${x.rot} rotina${x.rot>1?'s':''}</span>`:'',cobT?`<span class="chip fora">${brl2(cobT)} a receber</span>`:''].join('');
+    const obs=[...x.atr,...x.hoje,...x.prox];
+    return `<details class="h-cli" data-hk="cli-${esc(x.c.id)}"${S.hOpen.has('cli-'+x.c.id)?' open':''}><summary><span class="grow"><b>${esc(x.c.nome)}</b> <span class="muted" style="font-size:12px">${esc(x.c.regime||'')}</span></span><span class="h-tags">${tags}</span></summary>
+      ${obs.length?`<ul class="list tk-list">${obs.map(liO).join('')}</ul>`:''}
+      ${x.tar.length?`<ul class="list">${x.tar.map(itemTarefa).join('')}</ul>`:''}
+      ${cobT&&typeof waBtn==='function'?`<p class="hint" style="display:flex;gap:8px;align-items:center;margin:6px 0 10px">Cobranças vencidas: ${x.cob.length} lançamento(s), ${brl2(cobT)} ${waBtn(x.c,x.cob,true)}</p>`:''}</details>`}).join('');
+  return `<div class="panel tk-sec" id="h-cli"><h3>Por cliente <small>${L.length} com pendência</small></h3>${rows||'<p class="hint">Nenhum cliente com pendência.</p>'}</div>`;
+}
+function vHoje2(){
+  const X=dadosHoje2();
+  const cobr=X.cobrar,cobTot=cobr.reduce((a,m)=>a+(+m.valor||0),0),nCob=new Set(cobr.map(m=>clienteDe(m)||m.descricao)).size;
+  const nConc=X.tFeitas.length+X.obgFeitasHoje;
+  const modo=S.hModo==='cliente'?'cliente':'prazo';
+  const cliOpts=clientes().filter(c=>c.status==='Ativo').sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(c=>`<option value="${esc(c.nome)}">`).join('');
+  const proxHtml=[...grupoObrig(X.legProx).map(blocoObrig),X.tProx.length&&!quadroTar()?`<ul class="list">${X.tProx.map(itemTarefa).join('')}</ul>`:'',blocoMovs('pag-prox','Contas a pagar',X.pagarProx)].join('');
+  let cobHtml='';
+  if(!EQUIPE){const por=new Map();for(const m of cobr){const k=clienteDe(m)||'d:'+m.descricao;const x=por.get(k)||{c:cliById(clienteDe(m)),nome:m.descricao,movs:[]};x.movs.push(m);por.set(k,x)}
+    const L=[...por.values()].sort((a,b)=>b.movs.reduce((s,m)=>s+ +m.valor,0)-a.movs.reduce((s,m)=>s+ +m.valor,0));
+    cobHtml=`<div class="panel tk-sec" id="h-cob"><h3>Cobranças vencidas ${L.length?`<button class="btn small" data-act="cobLote" style="margin-left:auto">${ic('wa')}Cobrar todos</button>`:''}<small>${brl2(cobTot)}</small></h3>
+      ${L.length?`<ul class="list">${L.slice(0,S.cobAll?999:8).map(x=>{const t=x.movs.reduce((s,m)=>s+ +m.valor,0);return `<li><div class="grow"><div class="t">${esc(x.c?.nome||x.nome)}</div><div class="m">${x.movs.length} lançamento(s), desde ${dBR(x.movs[0].data)}</div></div><span class="v vr">${brl2(t)}</span>${x.c&&typeof waBtn==='function'?waBtn(x.c,x.movs,true):''}</li>`}).join('')}</ul>
+      ${L.length>8?`<p class="hint" style="margin-top:8px"><button class="linkbtn" data-act="cobAll" style="color:var(--primary)">${S.cobAll?'Mostrar só os 8 maiores':`Ver todos os ${L.length} clientes`}</button></p>`:''}`:'<p class="hint">Nenhuma cobrança vencida.</p>'}</div>`}
+  const filtro=typeof barraFiltroHoje==='function'?barraFiltroHoje().replace('<div class="bar-tools noprint" style="margin:0 0 12px">',`<div class="bar-tools noprint" style="margin:0 0 12px"><div class="subtabs" role="group" aria-label="Ver por"><button data-act="hModo" data-v="prazo" aria-pressed="${modo==='prazo'}">Por prazo</button><button data-act="hModo" data-v="cliente" aria-pressed="${modo==='cliente'}">Por cliente</button></div>`):'';
+  const aniv=typeof blocoAniv==='function'?blocoAniv(todayISO):'',renov=typeof blocoRenov==='function'?blocoRenov(todayISO):'',lemb=!EQUIPE&&typeof blocoLembretes==='function'?blocoLembretes():'';
+  const sync=EQUIPE&&typeof avisoSync==='function'?avisoSync():'';
+  const corpo=modo==='cliente'?visaoCliente(X)+blocoRotinas(X):
+    blocoFoco(X)+lemb+aniv+renov+quadroTarefas(X).replace('<div class="panel tk-sec">','<div class="panel tk-sec" id="h-quadro">')+
+    `<div class="${EQUIPE?'':'cols'}"><div class="panel tk-sec" id="h-prox"><h3>Próximos 7 dias <small>${X.nProx}</small></h3>${proxHtml||'<p class="hint">Nada previsto para os próximos 7 dias.</p>'}</div>${cobHtml}</div>`+
+    blocoRotinas(X)+
+    (X.tRecentes.length&&!quadroTar()?`<div class="panel tk-sec"><h3>Concluídas nos últimos 7 dias <small>${X.tRecentes.length}</small></h3><ul class="list">${X.tRecentes.slice(0,S.recAll?999:10).map(itemTarefa).join('')}</ul>${X.tRecentes.length>10?`<p class="hint"><button class="linkbtn" data-act="recAll" style="color:var(--primary)">${S.recAll?'Mostrar menos':`Ver todas as ${X.tRecentes.length}`}</button></p>`:''}</div>`:'')+
+    (typeof alertasTemporada==='function'?alertasTemporada():'');
+  return ph('Tarefas do dia',dLong(todayISO).replace(/^./,x=>x.toUpperCase()),`${navDia(todayISO)}<button class="btn" data-act="goObrig">${ic('obrig')}Calendário de obrigações</button>${PODE_TAR?`<button class="btn primary" data-act="tarNova">${ic('plus')}Nova tarefa</button>`:''}`)+sync+avisosSistema()+`
+  <section class="kpis h-kpis">
+    ${kpiLink(stat('Atrasadas',String(X.nAtr),X.nAtr?'com prazo legal ou tarefa vencida':'nada em atraso','alert',X.nAtr?'d':'a',X.nAtr?'neg':''),'atr')}
+    ${kpiLink(stat('Para hoje',String(X.nHoje),EQUIPE?'obrigações e tarefas':'obrigações, tarefas e contas','hoje','p'),'hoje')}
+    ${kpiLink(stat('Próximos 7 dias',String(X.nProx),`até ${dBR(addDays(todayISO,7))}`,'target','i'),'prox')}
+    ${EQUIPE?kpiLink(stat('Rotinas internas',String(X.nRot),'pendentes, sem multa','obrig','i'),'rot'):kpiLink(stat('A cobrar',brl(cobTot),`${nCob} cliente(s) com valor vencido`,'dollar','w'),'cob')}
+    ${kpiLink(stat('Concluídas hoje',String(nConc),'tarefas e obrigações','check','a'),'concl')}
+  </section>
+  ${!EQUIPE&&X.nRot?`<p class="hint" style="margin:-4px 0 12px">Mais ${X.nRot} rotina(s) interna(s) pendente(s), sem multa, <button class="linkbtn" data-act="hIr" data-alvo="rot" style="color:var(--primary)">no fim da página</button>.</p>`:''}
+  ${filtro}
+  ${PODE_TAR?`<form class="panel tk-add noprint" data-act="tarRapida">
+    <input type="text" name="titulo" placeholder="Nova tarefa, por exemplo: pedir extrato da Keila" aria-label="Nova tarefa" required>
+    <input type="date" name="data" value="${todayISO}" aria-label="Data">
+    <input type="text" name="cli" list="dlTarCli" placeholder="Cliente (opcional)" aria-label="Cliente"><datalist id="dlTarCli">${cliOpts}</datalist>
+    <button class="btn primary" type="submit">${ic('plus')}Adicionar</button>
+  </form>`:''}
+  ${corpo}`;
+}
+vHoje=function(){if(S.hDia&&S.hDia!==todayISO)return vDia(S.hDia);return vHoje2()};
+main.addEventListener('click',e=>{const b=e.target.closest('[data-act="hIr"],[data-act="hModo"],[data-act="feitoAbrir"]');if(!b)return;e.preventDefault();e.stopPropagation();const a=b.dataset.act;
+  if(a==='feitoAbrir'){S.feitoAbrir=true;render();setTimeout(()=>main.querySelector('[data-feitoem]')?.focus(),0);return}
+  if(a==='hModo'){S.hModo=b.dataset.v;render();return}
+  const al=b.dataset.alvo;
+  if(al==='concl'){openConcluidas(todayISO);return}
+  if(al==='rot'){S.hRotOpen=true;if(S.hModo==='cliente')S.hModo='prazo';render()}
+  if(S.hModo==='cliente'&&al!=='rot'){S.hModo='prazo';render()}
+  const id={quadro:'h-quadro',atr:'h-foco',hoje:'h-foco',prox:'h-prox',cob:'h-cob',rot:'h-rot'}[al];const el=id&&document.getElementById(id);
+  if(el){el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1200)}});
+main.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.kpi-link')){e.preventDefault();e.target.click()}});
+main.addEventListener('toggle',e=>{const d=e.target;if(d.matches&&d.matches('.h-rot'))S.hRotOpen=d.open},true);
 
 /* ================= DESIGN 2027: menu agrupado, busca rápida (Ctrl+K) e botão Novo =================
    Só interface: usa as mesmas telas e funções de sempre, não grava nada por conta própria. */
