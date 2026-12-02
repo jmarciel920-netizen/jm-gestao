@@ -1820,14 +1820,17 @@ function vFluxo(){
     rows.push({i,ent,sai,res:ent-sai,saldo,orig,passado});
   }
   const firstFut=rows.findIndex(r=>!r.passado);
+  const RES=EQUIPE?0:reservaMin(),abaixo=rows.filter(r=>!r.passado&&r.saldo<RES),abaixoReserva=r=>RES>0&&!r.passado&&r.saldo>=0&&r.saldo<RES;
   const cht=chart({labels:MESES,cur:ano===nowY?nowM:-1,series:[
     {name:'Entradas',color:C.rec,values:rows.map(r=>r.ent),fadeFrom:firstFut<0?null:firstFut},
     {name:'Saídas',color:C.des,values:rows.map(r=>r.sai),fadeFrom:firstFut<0?null:firstFut},
-    {name:'Saldo acumulado',type:'line',color:C.pri,values:rows.map(r=>r.saldo),dashFrom:firstFut<0?12:Math.max(0,firstFut-1)}]});
+    {name:'Saldo acumulado',type:'line',color:C.pri,values:rows.map(r=>r.saldo),dashFrom:firstFut<0?12:Math.max(0,firstFut-1)},
+    ...(RES>0?[{name:'Reserva mínima',type:'line',color:C.warn,values:rows.map(()=>RES),dashFrom:0}]:[])]});
   return ph('Fluxo de caixa',`Saldo realizado e projetado de ${ano}`,yearSel())+`
   <div class="bar-tools">
     <label>Saldo em 01/01/${ano} <input type="text" inputmode="decimal" data-act="fxSaldo" value="${manual?numIn(si):''}" placeholder="${sc?numIn(sc.total)+' (contas)':numIn(sAcum)+' (acumulado)'}" style="width:150px"></label>${sc&&!manual?`<span class="chip info">calculado pelas ${sc.n} conta(s) ativas</span>`:''}
     <label>Meses futuros pelo <select data-act="fxFut"><option value="agendado"${S.fxFut==='agendado'?' selected':''}>agendado</option><option value="orcado"${S.fxFut==='orcado'?' selected':''}>orçado</option><option value="maior"${S.fxFut==='maior'?' selected':''}>maior dos dois</option></select></label>
+    ${EQUIPE?'':`<label>Reserva mínima <input type="text" inputmode="decimal" data-act="fxReserva" value="${numIn(RES)}" style="width:110px" aria-label="Reserva mínima de caixa"></label>`}
     <label><input type="checkbox" data-act="fxSvc"${incSvc?' checked':''}> Somar serviços sazonais ainda não lançados</label>
   </div>
   ${!temSaldo?`<p class="hint">Sem saldo informado, o fluxo parte de ${brl2(sAcum)}: o acumulado de tudo o que foi recebido e pago até 31/12/${ano-1}, o mesmo usado no Painel. Para bater com o banco, informe o saldo das contas em <button class="linkbtn" data-act="goContas" style="color:var(--primary)">Contas bancárias</button> ou digite o saldo de 01/01 aqui.</p>`:''}
@@ -1836,11 +1839,12 @@ function vFluxo(){
     ${stat('Saldo final projetado',brl(rows[11].saldo),`em 31/12/${ano}`,'target','a',rows[11].saldo<0?'neg':'')}
     ${stat('Menor saldo',brl(menor),`em ${MESES_L[menorM]}`,'down','w',menor<0?'neg':'')}
     ${stat('Meses negativos',String(neg),neg?'atenção ao caixa':'nenhum mês no vermelho','alert',neg?'d':'a')}
+    ${RES>0?stat('Abaixo da reserva',String(abaixo.length),abaixo.length?`a partir de ${MESES_L[abaixo[0].i]}; reserva de ${brl(RES)}`:`saldo acima de ${brl(RES)} nos meses futuros`,'alert',abaixo.length?'w':'a'):''}
   </section>
   <div class="panel"><h3>Entradas, saídas e saldo <small>barras claras e linha tracejada são projeção</small></h3>${cht}</div>
   <h2 class="sec">Detalhamento mensal</h2>
   <div class="tscroll"><table><thead><tr><th>Mês</th><th class="l">Base</th><th>Entradas</th><th>Saídas</th><th>Resultado</th><th>Saldo acumulado</th></tr></thead><tbody>
-  ${rows.map(r=>`<tr><td class="lname">${MESES_L[r.i]}</td><td class="l"><span class="chip ${r.passado?'ok':'info'}">${r.orig}</span></td><td class="vr">${brl2(r.ent)}</td><td class="vd">${brl2(r.sai)}</td><td class="${r.res<0?'neg':'pos'}">${brl2(r.res)}</td><td style="font-weight:600" class="${r.saldo<0?'neg':''}">${brl2(r.saldo)}${r.saldo<0?' '+ic('alert'):''}</td></tr>`).join('')}
+  ${rows.map(r=>`<tr><td class="lname">${MESES_L[r.i]}</td><td class="l"><span class="chip ${r.passado?'ok':'info'}">${r.orig}</span></td><td class="vr">${brl2(r.ent)}</td><td class="vd">${brl2(r.sai)}</td><td class="${r.res<0?'neg':'pos'}">${brl2(r.res)}</td><td style="font-weight:600" class="${r.saldo<0?'neg':''}">${brl2(r.saldo)}${r.saldo<0?' '+ic('alert'):''}${abaixoReserva(r)?' <span class="chip fora" style="font-size:10px">abaixo da reserva</span>':''}</td></tr>`).join('')}
   </tbody></table></div>
   <p class="hint" style="margin-top:10px">Meses passados usam o que foi efetivamente pago e recebido, pela data do pagamento. O mês atual soma o que já foi pago, o que vence nele e o que está em atraso de meses anteriores.</p>`;
 }
@@ -2588,7 +2592,11 @@ const GRUPO_REGIME_PADRAO={'MEI':'Honorários MEI','Simples Nacional':'Honorári
 const grupoRegime=r=>(cfg().grupoRegime||{})[r]||GRUPO_REGIME_PADRAO[r]||'Honorários';
 const is13=d=>/13\s*[°º]?$/.test(String(d||''));
 function diaHist(c){let best=null;for(const m of allMovs())if(m.tipo==='Receita'&&isHon(m.grupo)&&!is13(m.descricao)&&clienteDe(m)===c.id&&(!best||m.data>best.data))best=m;return best?+best.data.slice(8,10):null}
-function jaCobrado(cid,ym,treze){return allMovs().some(m=>m.tipo==='Receita'&&m.data.startsWith(ym)&&clienteDe(m)===cid&&isHon(m.grupo)&&is13(m.descricao)===treze)}
+/* já existe honorário (ou adicional) deste cliente no mês? O adicional também conta se foi lançado sem "13" na descrição
+   (dois honorários no mês de dezembro = mensal + adicional), para Gerar honorários nunca repetir. */
+function jaCobrado(cid,ym,treze){const L=allMovs().filter(m=>m.tipo==='Receita'&&String(m.data||'').startsWith(ym)&&clienteDe(m)===cid&&isHon(m.grupo));
+  if(treze)return L.some(m=>is13m(m))||(ym.slice(5,7)==='12'&&L.filter(m=>!is13m(m)).length>=2);
+  return L.some(m=>!is13m(m))}
 function gerarHonDialog(){
   const ativos=cliComHist().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   // mês inicial: primeiro mês sem nenhum honorário lançado a partir do atual
@@ -7033,45 +7041,50 @@ function aConferir(){
   return out.sort((a,b)=>a.o.t.nome.localeCompare(b.o.t.nome)||a.o.c.nome.localeCompare(b.o.c.nome,'pt-BR'));
 }
 const nomePor=id=>{if(!id||typeof S.usu==='undefined'||!S.usu)return'';const u=S.usu[id];return u&&typeof nomeU==='function'?nomeU(u):''};
+const RECIBO_RE=/^(pgdas|dctf|daems|efd-?reinf|defis)/i;
+const reciboObrig=t=>!!t&&(t.recibo===true||(t.recibo===undefined&&(RECIBO_RE.test(t.nome||'')||['pgdas','dctfweb','reinf','defis'].includes(t.id))));
 function openConf(itens){
   const L=itens.map(x=>({...x,o:x.o||oDaChave(x.k),f:feito(+x.y,x.k)})).filter(x=>x.o&&x.f);
   if(!L.length){toast('Nada para conferir');return}
-  const um=L.length===1,o=L[0].o;const D={ok:false,rec:um?(L[0].f.rec||''):'',obs:''};
-  dlg.innerHTML=`<div class="dhead"><div><h3>${um?'Conferir '+esc(o.t.nome):'Conferir '+L.length+' obrigações'}</h3><div class="muted" style="font-size:13px">Segunda checagem antes de considerar entregue</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  const um=L.length===1,o=L[0].o;const D={ok:false,obs:'',rec:L.map(x=>x.f.rec||'')};
+  const req=L.map(x=>reciboObrig(x.o.t));const nReq=req.filter(Boolean).length;
+  const pode=()=>D.ok&&L.every((x,i)=>!req[i]||String(D.rec[i]).trim());
+  dlg.innerHTML=`<div class="dhead"><div><h3>${um?'Conferir '+esc(o.t.nome):'Conferir '+L.length+' obrigações'}</h3><div class="muted" style="font-size:13px">Segunda checagem antes de considerar entregue${nReq?`. Recibo obrigatório em ${nReq===L.length?(um?'esta obrigação':'todas'):nReq+' delas'}`:''}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
   <div class="dbody">
-    <ul class="list" style="max-height:260px;overflow:auto">${L.map(x=>`<li><div class="grow"><div class="t">${esc(x.o.c.nome)} <span class="muted">${esc(x.o.t.nome)}, competência ${x.o.comp.includes('-')?mesAno(x.o.comp):esc(x.o.comp)}</span></div><div class="m">vence ${dBR(x.o.venc)}; feita em ${dBR(x.f.em)}${nomePor(x.f.por)?' por '+esc(nomePor(x.f.por)):''}${x.f.em>x.o.venc?' <span class="neg">(depois do vencimento)</span>':''}</div></div></li>`).join('')}</ul>
-    <div class="fgrid" style="margin-top:12px">
-      ${um?`<label>Nº do recibo ou protocolo (opcional)<input type="text" data-cf="rec" value="${esc(D.rec)}" placeholder="Ex.: número do recibo da entrega"></label>`:''}
-      <label${um?'':' style="grid-column:1/-1"'}>Observação (opcional)<input type="text" data-cf="obs" placeholder="Ex.: guia enviada ao cliente por WhatsApp"></label>
-    </div>
+    <ul class="list" style="max-height:340px;overflow:auto">${L.map((x,i)=>{const perto=x.o.venc<=addDays(todayISO,1);return `<li style="flex-wrap:wrap"><div class="grow" style="min-width:200px"><div class="t">${esc(x.o.c.nome)} <span class="muted">${esc(x.o.t.nome)}, competência ${x.o.comp.includes('-')?mesAno(x.o.comp):esc(x.o.comp)}</span></div><div class="m">${perto?'<span class="neg">':''}vence ${dBR(x.o.venc)}${perto?'</span>':''}; feita em ${dBR(x.f.em)}${nomePor(x.f.por)?' por '+esc(nomePor(x.f.por)):''}${x.f.em>x.o.venc?' <span class="neg">(depois do vencimento)</span>':''}</div></div>
+      <input type="text" data-cfrec="${i}" value="${esc(D.rec[i])}" placeholder="Nº do recibo${req[i]?' (obrigatório)':' (opcional)'}" aria-label="Recibo de ${esc(x.o.t.nome)}, ${esc(x.o.c.nome)}" style="width:210px${req[i]&&!D.rec[i]?';border-color:var(--warning)':''}"></li>`}).join('')}</ul>
+    <label class="fl" style="margin-top:12px">Observação (opcional)<input type="text" data-cf="obs" placeholder="Ex.: guia enviada ao cliente por WhatsApp"></label>
     <label style="display:flex;gap:8px;align-items:flex-start;margin-top:14px;color:var(--fg)"><input type="checkbox" data-cf="ok"> <span>Conferi${um?'':' todas'}: a entrega foi transmitida, com competência e valores certos, e a guia está correta.</span></label>
+    <p class="hint" data-cfmsg style="margin:8px 0 0"></p>
   </div>
   <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-cfsave disabled>${ic('check')}Confirmar conferência</button></span></div>`;
-  dlg.oninput=dlg.onchange=e=>{const k=e.target.dataset.cf;if(!k)return;D[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;const b=dlg.querySelector('[data-cfsave]');if(b)b.disabled=!D.ok};
+  const upd=()=>{const b=dlg.querySelector('[data-cfsave]');if(b)b.disabled=!pode();const m=dlg.querySelector('[data-cfmsg]');const falta=L.filter((x,i)=>req[i]&&!String(D.rec[i]).trim()).length;if(m)m.textContent=falta?`Falta o número do recibo em ${falta} obrigação(ões).`:''};
+  dlg.oninput=dlg.onchange=e=>{const t=e.target;if(t.dataset.cfrec!=null){D.rec[+t.dataset.cfrec]=t.value;t.style.borderColor=req[+t.dataset.cfrec]&&!t.value.trim()?'var(--warning)':''}else{const k=t.dataset.cf;if(!k)return;D[k]=t.type==='checkbox'?t.checked:t.value}upd()};
   dlg.onclick=e=>{
     if(e.target.closest('[data-close]')){dlg.close();return}
-    if(e.target.closest('[data-cfsave]')&&D.ok){
+    if(e.target.closest('[data-cfsave]')&&pode()){
       const ys=new Set();S._acao=um?`Conferência: ${o.t.nome}, ${o.c.nome}`:`Conferência de ${L.length} obrigações`;
-      for(const x of L){const doc=obgDoc(x.y);const f=doc.feitos[x.k];if(!f||!f.em)continue;
+      L.forEach((x,i)=>{const doc=obgDoc(x.y);const f=doc.feitos[x.k];if(!f||!f.em)return;
         f.conf={em:todayISO,ts:new Date().toISOString(),...quemFez(),...(String(D.obs).trim()?{obs:String(D.obs).trim()}:{})};
-        if(um&&String(D.rec).trim())f.rec=String(D.rec).trim();ys.add(x.y)}
+        const r=String(D.rec[i]||'').trim();if(r)f.rec=r;ys.add(x.y)});
       ys.forEach(y=>salvar('obrigacoes',y));dlg.close();render();toast(um?'Conferida.':`${L.length} obrigações conferidas.`)}
   };
-  dlg.showModal();
+  upd();dlg.showModal();
 }
 function desfazerConf(y,k){const f=feito(+y,k);if(!f||!f.conf)return;if(!confirm('Desfazer a conferência desta obrigação? Ela volta para "A conferir".'))return;S._acao='Conferência desfeita';delete obgDoc(y).feitos[k].conf;salvar('obrigacoes',y);render()}
 /* marca na tela, em qualquer lista de obrigações: botão Conferir ou selo Conferida */
 (()=>{const st=document.createElement('style');st.textContent=`
 .st.conf{border-color:var(--warning);color:var(--warning);background:color-mix(in srgb,var(--warning) 10%,transparent)}
 .st.confok{border-color:var(--rec);color:var(--rec)}
+.st.conf.urg{border-color:var(--des);color:#fff;background:var(--des)}
 .cfwrap{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}`;document.head.appendChild(st)})();
 function decorarConf(){
   if(!main)return;
   main.querySelectorAll('button[data-act="obgTog"]').forEach(b=>{
     if(b.dataset.cfd)return;b.dataset.cfd='1';const y=b.dataset.y,k=b.dataset.k;
     const cf=conferida(y,k);
-    if(cf){const t=b.textContent;b.insertAdjacentHTML('afterend',`<button class="st confok" data-act="obgDesconf" data-y="${esc(y)}" data-k="${esc(k)}" title="Conferida em ${dBR(cf.em)}${nomePor(cf.por)?' por '+esc(nomePor(cf.por)):''}${cf.obs?': '+esc(cf.obs):''}. Clique para desfazer">✓✓ ${t.length>6?'Conferida':'Conf.'}</button>`);return}
-    if(precisaConf(y,k))b.insertAdjacentHTML('afterend',`<button class="st conf" data-act="obgConf" data-y="${esc(y)}" data-k="${esc(k)}" title="Fazer a segunda checagem">Conferir</button>`);
+    if(cf){const t=b.textContent;b.insertAdjacentHTML('afterend',`<button class="st confok" data-act="obgDesconf" data-y="${esc(y)}" data-k="${esc(k)}" title="Conferida em ${dBR(cf.em)}${nomePor(cf.por)?' por '+esc(nomePor(cf.por)):''}${(feito(+y,k)||{}).por&&cf.por===(feito(+y,k)||{}).por?' (pela mesma pessoa que fez)':''}${(feito(+y,k)||{}).rec?', recibo '+esc(feito(+y,k).rec):''}${cf.obs?': '+esc(cf.obs):''}. Clique para desfazer">✓✓ ${t.length>6?'Conferida':'Conf.'}</button>`);return}
+    if(precisaConf(y,k)){const o=oDaChave(k),urg=o&&o.venc<=addDays(todayISO,1);b.insertAdjacentHTML('afterend',`<button class="st conf${urg?' urg':''}" data-act="obgConf" data-y="${esc(y)}" data-k="${esc(k)}" title="${urg?'Feita e ainda não conferida: vence '+(o.venc<todayISO?'já passou':o.venc===todayISO?'hoje':'amanhã')+'. ':''}Fazer a segunda checagem">Conferir</button>`)}
   });
   /* grupos (Tarefas do dia): botão para conferir todas do grupo */
   main.querySelectorAll('details.tk').forEach(d=>{if(d.dataset.cfd)return;d.dataset.cfd='1';
@@ -7089,7 +7102,9 @@ main.addEventListener('click',e=>{const b=e.target.closest('[data-act="obgConf"]
 function blocoConferir(L){
   L=L||aConferir();if(!L.length)return'';
   const g=new Map();for(const x of L){const a=g.get(x.o.t.nome)||[];a.push(x);g.set(x.o.t.nome,a)}
-  return `<h4 style="color:var(--warning)">A conferir (${L.length}) <button class="btn small" data-act="confTodas" style="margin-left:8px">Conferir todas</button></h4>
+  const lim=addDays(todayISO,1),U=L.filter(x=>x.o.venc<=lim);
+  const urg=U.length?`<div class="panel" role="alert" style="border-left:4px solid var(--des);padding:10px 12px;margin:0 0 10px"><b class="neg">${U.length} feita(s) e ainda não conferida(s), com vencimento até amanhã</b><div class="m" style="font-size:12px">${U.slice(0,8).map(x=>esc(x.o.c.nome)+' ('+esc(x.o.t.nome)+', '+dBR(x.o.venc)+')').join('; ')}${U.length>8?` e mais ${U.length-8}`:''}</div><button class="btn small primary" data-act="obgConfGrupo" data-keys="${esc(U.map(x=>x.y+'§'+x.k).join('¦'))}" style="margin-top:6px">Conferir estas ${U.length}</button></div>`:'';
+  return urg+`<h4 style="color:var(--warning)">A conferir (${L.length}) <button class="btn small" data-act="confTodas" style="margin-left:8px">Conferir todas</button></h4>
     <ul class="list">${[...g.entries()].map(([n,l])=>`<li><div class="grow"><div class="t">${esc(n)} <span class="muted">${l.length} cliente${l.length>1?'s':''}</span></div><div class="m">${l.slice(0,6).map(x=>esc(x.o.c.nome)).join(', ')}${l.length>6?` e mais ${l.length-6}`:''}</div></div><button class="btn small" data-act="obgConfGrupo" data-keys="${esc(l.map(x=>x.y+'§'+x.k).join('¦'))}">Conferir ${l.length}</button></li>`).join('')}</ul>`;
 }
 {const _v=vHoje2;vHoje2=function(){let h=_v();const AC=aConferir(),n=AC.length;
@@ -7100,6 +7115,134 @@ function blocoConferir(L){
   if(b){h=h.replace(/(<div class="panel tk-sec h-foco" id="h-foco"><h3>Foco de hoje <small>)(\d+)(<\/small><\/h3>)/,(m,a,c,z)=>a+(+c+n)+z+b);h=h.replace('<div class="h-ok">','<div class="h-ok" hidden>')}
   return h}}
 main.addEventListener('click',e=>{if(e.target.closest('[data-act="verConcl"]'))return;const b=e.target.closest('[data-act="hIr"][data-alvo="conf"]');if(!b)return;e.stopPropagation();const el=document.getElementById('h-foco');if(S.hModo==='cliente'){S.hModo='prazo';render()}(document.getElementById('h-foco')||el)?.scrollIntoView({behavior:'smooth',block:'start'})},true);
+
+
+/* ================= FASE 1 (dez/2026): checagens de honorários, inadimplência, reserva mínima, painel de riscos =================
+   Só lê os lançamentos e cadastros. A única gravação nova é cfg().reservaMin (área do administrador). */
+const NAO_DUP_RE=/metade|parcela|parc\.|\d+\s*\/\s*\d+/i;
+/* mapa cliente|mês (pelo vencimento) -> honorários lançados, separado em mensal e adicional */
+function honMapa(){
+  const M=new Map();
+  for(const m of allMovs()){if(m.tipo!=='Receita'||!isHon(m.grupo))continue;const cid=clienteDe(m);if(!cid)continue;
+    const k=cid+'|'+String(m.data||'').slice(0,7);let o=M.get(k);if(!o){o={men:[],ad:[]};M.set(k,o)}(is13m(m)?o.ad:o.men).push(m)}
+  return M;
+}
+const cliMensal=c=>c&&c.status==='Ativo'&&!ehPropria(c)&&!c.permuta&&perDe(c)==='mensal'&&+c.honorario_mensal>0;
+/* cache: refaz só quando lançamentos, clientes ou configuração mudam (o selo de Pendências roda a cada tela) */
+function honSig(){let n=0,v=0,p=0,d=0;for(const k in S.mov)for(const m of S.mov[k].itens||[]){n++;v+=+m.valor||0;if(m.status==='Pago')p++;d+=(+String(m.data||'').replace(/\D/g,'')||0)%9973+(m.descricao||'').length}return n+'|'+Math.round(v*100)+'|'+p+'|'+d}
+const _honMemo={};function honMemo(nome,f){const sig=honSig();const c=_honMemo[nome];if(c&&c.sig===sig&&c.cl===clientes()&&c.cf===cfg()&&c.d===todayISO)return c.v;const v=f();_honMemo[nome]={sig,cl:clientes(),cf:cfg(),d:todayISO,v};return v}
+function checagensHon(){return honMemo('chk',checagensHon0)}
+function checagensHon0(){
+  const M=honMapa(),out={semLanc:[],dobro:[],adDobro:[]};
+  const meses=[addMonths(todayISO,-1).slice(0,7),curYM];
+  for(const c of clientes()){if(!cliMensal(c))continue;const ent=ajEntrada(c);
+    for(const ym of meses){if(ent&&ent>ym)continue;const o=M.get(c.id+'|'+ym);if(!o||!o.men.length)out.semLanc.push({c,ym,v:+cliEm(c,ym).honorario||+c.honorario_mensal})}}
+  const adAno=new Map();
+  for(const [k,o] of M){const [cid,ym]=k.split('|');const c=cliById(cid);if(!c)continue;
+    const ok=cfg().dupHonOk||{},real=m=>!NAO_DUP_RE.test(m.descricao||'')&&(+m.valor||0)>=10;
+    const men=o.men.filter(real);if(men.length>=2&&!ok[cid+'|'+ym])out.dobro.push({c,ym,ms:men,ch:cid+'|'+ym});
+    const ad=o.ad.filter(real);if(ad.length>=2&&!ok['ad|'+cid+'|'+ym])out.adDobro.push({c,y:ym,ms:ad,ch:'ad|'+cid+'|'+ym})}
+  return out;
+}
+{const _p=pendencias;pendencias=function(){const P=_p();let H;try{H=checagensHon()}catch(e){console.error(e);return P}
+  const add=(sec,itens)=>{if(itens.length)P.unshift({sec,itens})};
+  const nm=ms=>ms.map(m=>`${m.descricao} ${brl2(m.valor)} (${dBR(m.data)}${m.status==='Pago'?', pago':''})`).join('; ');
+  add('Adicional (13º) lançado em dobro no mesmo mês',H.adDobro.map(x=>({t:`${x.c.nome}, adicional com vencimento em ${mesAno(x.y)}`,m:`${x.ms.length} lançamentos: ${nm(x.ms)}. Se não for parcelamento combinado, exclua o repetido`,b:`<button class="btn small primary" data-act="pMovId" data-id="${esc(x.ms[x.ms.length-1].id)}">Abrir o último</button><button class="btn small" data-act="pDupOk" data-ch="${esc(x.ch)}">Está certo assim</button>`})));
+  add('Honorário lançado em dobro no mesmo mês',H.dobro.map(x=>({t:`${x.c.nome}, ${mesAno(x.ym)}`,m:`${x.ms.length} lançamentos: ${nm(x.ms)}`,b:`<button class="btn small primary" data-act="pMovId" data-id="${esc(x.ms[x.ms.length-1].id)}">Abrir o último</button><button class="btn small" data-act="pDupOk" data-ch="${esc(x.ch)}">Está certo assim</button>`})));
+  add('Honorário do mês ainda não lançado',H.semLanc.sort((a,b)=>a.ym.localeCompare(b.ym)||a.c.nome.localeCompare(b.c.nome,'pt-BR')).map(x=>({t:`${x.c.nome}, ${mesAno(x.ym)}`,m:`Cliente mensal ativo sem honorário com vencimento em ${mesAno(x.ym)} (${brl2(x.v)}). Use Gerar honorários, que não repete quem já tem`,b:`<button class="btn small" data-act="pCli" data-id="${esc(x.c.id)}">Abrir ficha</button>`})));
+  return P}}
+if(!EQUIPE)main.addEventListener('click',e=>{const b=e.target.closest('[data-act="pDupOk"]');if(!b)return;e.preventDefault();S._acao='Pendências: lançamento conferido';setCfg({dupHonOk:{...(cfg().dupHonOk||{}),[b.dataset.ch]:todayISO}});render();toast('Ok, esse aviso não aparece mais')});
+
+/* ---------- Clientes > Inadimplência (só administrador) ---------- */
+function inadLinhas(ano){return honMemo('inad'+ano,()=>inadLinhas0(ano))}
+function inadLinhas0(ano){
+  const M=honMapa();const fimYM=ano<nowY?ano+'-12':ano>nowY?null:addMonths(todayISO,-1).slice(0,7);
+  const out=[];if(!fimYM)return out;
+  for(const c of clientes()){if(ehPropria(c)||c.permuta||perDe(c)!=='mensal')continue;
+    const ent=ajEntrada(c);let ini=ano+'-01';if(ent&&ent>ini)ini=ent;
+    const r={c,esp:0,pago:0,atr:0,aberto:0,semLanc:[]};
+    for(let ym=ini;ym<=fimYM;ym=addMonths(ym+'-01',1).slice(0,7)){
+      const o=M.get(c.id+'|'+ym),men=o?o.men:[];
+      for(const m of men){const v=+m.valor||0;if(m.status==='Pago')r.pago+=v;else if(vencido(m))r.atr+=v;else r.aberto+=v}
+      if(c.status!=='Ativo'&&!men.length)continue;
+      const h=+cliEm(c,ym).honorario||0;if(!h&&!men.length)continue;
+      r.esp+=men.length?men.reduce((a,m)=>a+(+m.valor||0),0):h;if(!men.length)r.semLanc.push(ym)}
+    r.falta=r.semLanc.reduce((a,ym)=>a+(+cliEm(c,ym).honorario||0),0);
+    if(r.esp>0)out.push(r)}
+  return out.sort((a,b)=>(b.atr+b.falta)-(a.atr+a.falta)||a.c.nome.localeCompare(b.c.nome,'pt-BR'));
+}
+function vInad(){
+  const ano=+(S.inAno||nowY),L=inadLinhas(ano),soProb=S.inTodos?L:L.filter(r=>r.atr>0.005||r.semLanc.length);
+  const T=k=>L.reduce((a,r)=>a+(k==='nSem'?r.semLanc.length:r[k]),0);
+  const fim=ano<nowY?'dezembro':MESES_L[(nowM+11)%12].toLowerCase();
+  return ph('Clientes','Inadimplência de honorários mensais',`<select data-act="inAno" aria-label="Ano">${[nowY-2,nowY-1,nowY].map(a=>`<option${a===ano?' selected':''}>${a}</option>`).join('')}</select>`)+cliTabs()+`
+  <section class="kpis">
+    ${stat('Esperado no ano',brl(T('esp')),`honorários mensais de janeiro a ${fim}`,'target','i')}
+    ${stat('Recebido',brl(T('pago')),T('esp')?Math.round(T('pago')/T('esp')*100)+'% do esperado':'','dollar','a')}
+    ${stat('Em atraso',brl(T('atr')),'lançado e vencido, sem baixa','alert','w',T('atr')>0?'neg':'')}
+    ${stat('Sem lançamento',brl(T('falta')),`${T('nSem')} mês(es) sem honorário lançado`,'alert','d',T('falta')>0?'neg':'')}
+  </section>
+  <div class="bar-tools"><label><input type="checkbox" data-act="inTodos"${S.inTodos?' checked':''}> Mostrar também os clientes em dia</label><span class="muted" style="font-size:12px">Meses fechados até ${fim}${ano===nowY?' (o mês atual ainda está em curso)':''}. Adicional (13º) fica de fora.</span></div>
+  <div class="tscroll"><table><thead><tr><th class="l">Cliente (${soProb.length})</th><th>Esperado</th><th>Recebido</th><th>Em atraso</th><th>Sem lançamento</th><th class="l">Meses sem lançamento</th><th></th></tr></thead><tbody>
+  ${soProb.map(r=>`<tr><td class="l"><span class="lname">${esc(r.c.nome)}</span>${r.c.status!=='Ativo'?' <span class="chip">inativo</span>':''}</td><td>${brl2(r.esp)}</td><td class="vr">${brl2(r.pago)}</td><td class="${r.atr>0.005?'neg':''}">${brl2(r.atr)}</td><td class="${r.falta>0.005?'neg':''}">${brl2(r.falta)}</td><td class="l" style="font-size:12px">${r.semLanc.map(ym=>MESES[+ym.slice(5,7)-1]).join(', ')||'—'}</td>
+    <td style="white-space:nowrap;text-align:right"><button class="btn small" data-act="pCliI" data-id="${esc(r.c.id)}">Ficha</button>${r.atr>0.005?waBtn(r.c,allMovs().filter(m=>m.tipo==='Receita'&&isHon(m.grupo)&&!is13m(m)&&clienteDe(m)===r.c.id&&vencido(m)),true):''}</td></tr>`).join('')||'<tr><td colspan="7" class="l muted">Nenhum cliente com atraso ou mês sem lançamento.</td></tr>'}
+  </tbody></table></div>
+  <p class="hint" style="margin-top:10px">"Sem lançamento" é o honorário que deveria existir pelo cadastro e não foi gerado: ele não aparece como atrasado em lugar nenhum. Gere em Movimentações, Gerar honorários (não repete quem já tem) ou registre que o cliente não deve aquele mês.</p>`;
+}
+if(!EQUIPE){
+  const _ct=cliTabs;cliTabs=function(){return _ct().replace('</div></div>',`<button data-act="cView" data-v="inad" aria-pressed="${S.cView==='inad'}">Inadimplência</button></div></div>`)};
+  const _vc=vClientes;vClientes=function(){if(S.cView==='inad')return vInad();return _vc()};
+  main.addEventListener('click',e=>{const b=e.target.closest('[data-act="pCliI"]');if(b){e.preventDefault();openCli(b.dataset.id)}});
+  main.addEventListener('change',e=>{const t=e.target;if(t.matches('[data-act="inAno"]')){S.inAno=+t.value;render()}else if(t.matches('[data-act="inTodos"]')){S.inTodos=t.checked;render()}});
+}
+
+/* ---------- Comunicados: WhatsApp com mensagem pronta (registra o envio) ---------- */
+function coMsgWa(x,ano){
+  const nome=typeof nomeContato==='function'?nomeContato(x.c):String(x.c.nome).split(/[\s/]+/)[0];const L=[`Olá, ${nome}! Tudo bem?`];
+  if(x.mods.reajuste)L.push(`Informamos que, a partir de fevereiro de ${ano}, o honorário mensal passa de ${brl2(x.atual)} para ${brl2(x.novo)}, conforme o reajuste anual previsto em contrato.`);
+  if(x.temAd){const v=coCfg(ano).venc;L.push(`O adicional de ${ano-1} (13º honorário) é de ${brl2(x.adVal)}${v?`, com vencimento em ${dBR(v)}`:''}.`)}
+  L.push('Segue o comunicado em anexo. Qualquer dúvida, estamos à disposição.','JM Gestão Contábil e Perícias');
+  return L.join('\n\n');
+}
+if(!EQUIPE){
+  const _v=vComunic;vComunic=function(){const h=_v();const ano=+(S.coAno||ajAnoPadrao());const X=new Map(coLinhas(ano).map(x=>[x.c.id,x]));
+    return h.replace(/<button class="icon" data-act="coVer" data-id="([^"]+)"/g,(m,id)=>{const x=X.get(id.replace(/&quot;/g,'"').replace(/&amp;/g,'&'));if(!x)return m;const f=foneWa(x.c.telefone);
+      const wa=f?`<a class="icon" data-act="coWa" data-id="${esc(x.c.id)}" href="${esc(`https://wa.me/${f}?text=${encodeURIComponent(coMsgWa(x,ano))}`)}" target="_blank" rel="noopener" title="Abrir o WhatsApp com a mensagem pronta (anexe a imagem baixada)" aria-label="Enviar pelo WhatsApp para ${esc(x.c.nome)}" style="color:var(--accent)">${ic('wa')}</a>`:`<button class="icon" data-act="waSemFone" data-id="${esc(x.c.id)}" title="Cadastrar telefone para enviar pelo WhatsApp" aria-label="Sem telefone: ${esc(x.c.nome)}">${ic('wa')}</button>`;
+      return wa+m})};
+  main.addEventListener('click',e=>{const a=e.target.closest('a[data-act="coWa"]');if(!a)return;const ano=+(S.coAno||ajAnoPadrao()),id=a.dataset.id,r=coCfg(ano).reg[id]||{};
+    if(!r.env)setTimeout(()=>{coReg(ano,id,{env:todayISO,canal:r.canal||'WhatsApp'});render();toast('Marcado como enviado hoje pelo WhatsApp')},300)});
+}
+
+/* ---------- Fluxo de caixa: reserva mínima (o cálculo fica em vFluxo) ---------- */
+function reservaMin(){const v=cfg().reservaMin;return v==null||v===''?15000:+v}
+if(!EQUIPE)main.addEventListener('change',e=>{const t=e.target;if(!t.matches('[data-act="fxReserva"]'))return;const v=parseBR(t.value);if(!isFinite(v)||v<0){toast('Valor inválido');render();return}S._acao='Fluxo: reserva mínima';setCfg({reservaMin:r2(v)});render()});
+
+/* ---------- Painel: faixa de riscos (multa, conferência, inadimplência) ---------- */
+function faixaRiscos(){
+  let atr=0,conf=0,urg=0,inad=0,sem=0;
+  try{const X=dadosHoje2();atr=X.legAtr.length}catch(e){}
+  try{const A=aConferir();conf=A.length;const lim=addDays(todayISO,1);urg=A.filter(x=>x.o.venc<=lim).length}catch(e){}
+  try{const L=inadLinhas(nowY);inad=L.reduce((a,r)=>a+r.atr,0);sem=L.reduce((a,r)=>a+r.falta,0)}catch(e){}
+  const it=(cor,tit,txt,act,alvo)=>`<button class="risco ${cor}" data-act="${act}" data-alvo="${alvo}"><b>${tit}</b><span>${txt}</span></button>`;
+  return `<div class="riscos" aria-label="Riscos de hoje">
+    ${it(atr?'d':'a',atr?`${atr} obrigação(ões) vencida(s)`:'Nenhuma obrigação vencida','com risco de multa','rkIr','hoje')}
+    ${it(urg?'d':conf?'w':'a',conf?`${conf} a conferir`:'Tudo conferido',urg?`${urg} vence(m) até amanhã`:'segunda checagem das entregas','rkIr','hoje')}
+    ${it(inad+sem>0?'w':'a',`Inadimplência ${nowY}: ${brl(inad+sem)}`,`${brl(inad)} em atraso, ${brl(sem)} sem lançamento`,'rkIr','inad')}
+  </div>`;
+}
+if(!EQUIPE){
+  (()=>{const st=document.createElement('style');st.textContent=`
+.riscos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.risco{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid var(--border);border-left:4px solid var(--rec);background:var(--card);border-radius:10px;padding:10px 12px;cursor:pointer;color:var(--fg);font:inherit;min-width:0}
+.risco b{font-size:14px}.risco span{font-size:12px;color:var(--muted-fg)}
+.risco.w{border-left-color:var(--warning)}.risco.d{border-left-color:var(--des)}
+.risco:hover{background:color-mix(in srgb,var(--primary) 6%,var(--card))}
+.wtxt{color:var(--warning)}
+@media(max-width:760px){.riscos{grid-template-columns:1fr}}`;document.head.appendChild(st)})();
+  const _d=vDash;vDash=function(){const h=_d();return h.replace('<section class="kpis k6">',faixaRiscos()+'<section class="kpis k6">')};
+  main.addEventListener('click',e=>{const b=e.target.closest('[data-act="rkIr"]');if(!b)return;e.preventDefault();
+    if(b.dataset.alvo==='inad'){S.tab='clientes';S.cView='inad'}else S.tab='hoje';savePrefs();render();window.scrollTo(0,0)});
+}
 
 /* ================= DESIGN 2027: menu agrupado, busca rápida (Ctrl+K) e botão Novo =================
    Só interface: usa as mesmas telas e funções de sempre, não grava nada por conta própria. */
