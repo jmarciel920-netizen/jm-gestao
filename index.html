@@ -6623,9 +6623,9 @@ function robVConf(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
       <label style="display:flex;gap:6px;align-items:center">Competência <input type="text" id="robConfRef" value="${esc(ref)}" style="width:90px" inputmode="numeric" aria-label="Competência mm/aaaa"></label>
       <button class="btn primary" data-act="robConfRodar">Consultar</button><button class="btn" data-act="robConfRodar" data-forcar="1" title="Consulta de novo também quem já está confirmado">Consultar todos de novo</button></div>
-    <p class="hint" style="margin:0">Cada consulta custa cerca de R$ 0,24 no Serpro. Quem já está transmitido não é consultado de novo.</p></div>
-  <div class="panel"><h3>Consulta automática</h3><p class="hint">Nos dias escolhidos o PC consulta a competência anterior, só de quem ainda não aparece como transmitido.</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap"><label class="fl">Dias do mês<input type="text" data-rcfg="confDias" value="${esc((C.confDias||[12,17,21]).join(', '))}" style="width:130px"></label>
+    <p class="hint" style="margin:0">Cada consulta custa cerca de R$ 0,24 no Serpro. Não consulta quem já está transmitido nem quem já está conferido no sistema (use "Consultar todos de novo" para forçar).</p></div>
+  <div class="panel"><h3>Consulta automática</h3><p class="hint">No dia escolhido (padrão: dia 5) o PC consulta a competência anterior uma vez. Quem já está feito e conferido no sistema, ou já apareceu como transmitido, não é consultado.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><label class="fl">Dias do mês<input type="text" data-rcfg="confDias" value="${esc((C.confDias||[5]).join(', '))}" style="width:130px"></label>
     <label class="fl">Hora<input type="time" data-rcfg="confHora" value="${esc(C.confHora||'17:00')}"></label></div>
     ${a?.proximo?.conf&&nMarc?`<p class="hint" style="margin:8px 0 0">Próxima consulta: ${esc(a.proximo.conf)}</p>`:''}</div></div>
   <div class="bar-tools" style="margin-top:4px"><label>Competência <select data-act="robConfSel">${[...new Set([...refs,ref])].sort((x,y)=>refIso(y).localeCompare(refIso(x))).map(r=>`<option${r===ref?' selected':''}>${r}</option>`).join('')}</select></label></div>
@@ -6675,7 +6675,16 @@ function confReceitaAplicar(){
   _crSig=sig;
   if(nomes.length){S._acao=`Conferência pela Receita: ${nomes.length} PGDAS-D`;ys.forEach(y=>salvar('obrigacoes',y));render();toast(`${nomes.length} PGDAS-D confirmado(s) pela Receita e conferido(s)`)}
 }
-setInterval(()=>{try{confReceitaAplicar()}catch(e){console.error(e)}},30000);setTimeout(()=>{try{confReceitaAplicar()}catch(e){console.error(e)}},6000);
+/* avisa o robô quem já está feito e conferido no sistema na competência anterior: esses não são consultados (economia) */
+function confOkSync(){
+  if(typeof LOADED==='undefined'||!LOADED.has('robos')||!LOADED.has('obrigacoes'))return;
+  const tp=tplPgdas();if(!tp)return;const C=robCfg(),ref=refAnt(),comp=refIso(ref),cnpjs=[];
+  for(const [cid,r] of Object.entries(C.clientes||{})){if(!r.pgdas||!r.cnpj)continue;const k=cid+'|'+tp.id+'|'+comp,o=oDaChave(k);if(!o)continue;
+    const f=feito(+o.venc.slice(0,4),k);if(f&&f.conf)cnpjs.push(r.cnpj)}
+  cnpjs.sort();const cur=C.confOk||{};
+  if(cur.ref===ref&&JSON.stringify(cur.cnpjs||[])===JSON.stringify(cnpjs))return;
+  salvarRob('config',{...C,confOk:{ref,cnpjs,em:new Date().toISOString()}})}
+setInterval(()=>{try{confReceitaAplicar();confOkSync()}catch(e){console.error(e)}},30000);setTimeout(()=>{try{confReceitaAplicar()}catch(e){console.error(e)}},6000);
 setTimeout(()=>{try{robEscutar()}catch(e){}},3000);
 }
 
