@@ -7480,6 +7480,313 @@ main.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.
 main.addEventListener('click',e=>{const b=e.target.closest('[data-act="dPrev"],[data-act="dNext"]');if(!b)return;e.stopPropagation();
   let m=(S.ref<0?0:S.ref)+(b.dataset.act==='dNext'?1:-1),y=S.ano;if(m<0){m=11;y--}if(m>11){m=0;y++}S.ano=y;S.ref=m;savePrefs();render()},true);
 
+
+/* ================= TAREFAS 2027 (dez/2026): lista enxuta, adição rápida, etapas, pendência do cliente e adiar =================
+   Grava só na coleção de tarefas (a mesma que a equipe já usa). Campos novos e opcionais na tarefa:
+   etapas:[{t,ok}]  aguarda:{o,desde,ult}  dataOrig (data original de uma tarefa que se repete e foi adiada). */
+ICON.adiar='<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/>';
+ICON.etapas='<path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/><path d="m3 6 1 1 2-2"/><path d="m3 12 1 1 2-2"/><path d="m3 18 1 1 2-2"/>';
+(()=>{const st=document.createElement('style');st.textContent=`
+.list li.tq-row{gap:10px;padding:8px 6px;margin:0 -6px;border-radius:8px;align-items:center}
+.list li.tq-row:hover{background:color-mix(in srgb,var(--fg) 4%,transparent)}
+.tq-row .tk-chk{border-radius:50%;width:22px;height:22px}
+.tq-row .tq-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tq-row .tq-tit{all:unset;cursor:pointer;font-weight:500;font-size:14px;line-height:1.35;overflow-wrap:anywhere;color:var(--fg)}
+.tq-row .tq-tit:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:4px}
+.tq-row.done .tq-tit{text-decoration:line-through;opacity:.6}
+.tq-row .tq-sub{font-size:12px;color:var(--muted-fg);display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center}
+.tq-row .tq-sub .ag{color:#b45309;font-weight:600}
+:root[data-theme=dark] .tq-row .tq-sub .ag{color:#fbbf24}
+.tq-row .tq-sub svg{width:12px;height:12px;vertical-align:-2px}
+.tq-row .tq-side{display:flex;align-items:center;gap:4px;flex:none}
+.tq-row .tq-dt{font-size:12px;color:var(--muted-fg);white-space:nowrap;min-width:44px;text-align:right}
+.tq-row .tq-dt.late{color:var(--destructive);font-weight:600}
+.tq-row .tq-dt.hoje{color:var(--primary);font-weight:600}
+.tq-row .tq-lemb{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--accent);border:1px solid var(--border);border-radius:999px;padding:3px 9px;text-decoration:none;white-space:nowrap}
+.tq-row .tq-lemb svg{width:14px;height:14px}
+.tq-row .rowmenu>summary{opacity:.35}
+.tq-row:hover .rowmenu>summary,.tq-row .rowmenu[open]>summary,.tq-row .rowmenu>summary:focus-visible{opacity:1}
+.tq-row .rowmenu .mmenu label{display:flex;flex-direction:column;gap:4px;padding:8px 10px;font-size:13px;color:var(--muted-fg)}
+.tq-row .tq-ck{display:none;width:18px;height:18px;flex:none;accent-color:var(--primary)}
+.tq-selon .tq-row .tq-ck{display:block}
+.tq-selon .tq-row .tk-chk,.tq-selon .tq-row .tq-side{display:none}
+.tq-selon .tq-row{cursor:pointer}
+.tq-selon .tq-row.sel{background:color-mix(in srgb,var(--primary) 9%,transparent)}
+.tq-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+.tq-head h3{margin:0}
+.tq-head .tq-hacts{margin-left:auto;display:flex;gap:8px;align-items:center}
+.tq-quick{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:10px;padding:4px 4px 4px 12px;background:var(--card)}
+.tq-quick:focus-within{border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 14%,transparent)}
+.tq-quick .tq-plus{color:var(--primary);font-size:20px;line-height:1;font-weight:600}
+.tq-quick input{flex:1;min-width:0;border:0!important;box-shadow:none!important;background:none;outline:none;font-size:14px;padding:8px 0}
+.tq-prev{display:flex;flex-wrap:wrap;gap:6px;min-height:22px;margin:6px 2px 4px;font-size:12px;color:var(--muted-fg);align-items:center}
+.tq-prev .p{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:999px;padding:2px 8px;background:var(--card);color:var(--fg)}
+.tq-prev button.p{cursor:pointer;font:inherit;font-size:12px}
+.tq-prev button.p.off{opacity:.5;text-decoration:line-through}
+.tq-g{margin-top:6px}
+.tq-gh{position:sticky;top:56px;z-index:3;background:var(--card);display:flex;align-items:baseline;gap:8px;padding:10px 0 6px;border-bottom:1px solid var(--border);font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted-fg)}
+.tq-gh small{font-weight:500;letter-spacing:0}
+.tq-gh.late{color:var(--destructive)}
+.tq-add{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted-fg);padding:8px 0}
+.tq-add:hover,.tq-add:focus-visible{color:var(--primary)}
+.tq-vazio{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:22px 10px;color:var(--muted-fg)}
+.tq-vazio .ok{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--rec) 14%,transparent);color:var(--rec);margin-bottom:4px}
+.tq-vazio .ok svg{width:24px;height:24px}
+.tq-vazio b{color:var(--fg);font-size:15px}
+.tq-bar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:45;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;background:var(--fg);color:var(--card);border-radius:14px;padding:8px 10px 8px 16px;box-shadow:0 18px 40px -12px rgba(0,0,0,.45);max-width:calc(100vw - 24px)}
+.tq-bar .btn{min-height:36px}
+.tq-bar .btn:not(.primary){background:transparent;color:inherit;border-color:color-mix(in srgb,var(--card) 35%,transparent)}
+.tq-bar .btn:disabled{opacity:.45}
+.tq-bar .sm,.tq-bar .sm2{display:none}
+dialog.tq-drawer{margin:0 0 0 auto;height:100dvh;max-height:100dvh;width:min(540px,100vw);border-radius:0;border-width:0 0 0 1px}
+dialog.tq-drawer[open]{display:flex;flex-direction:column;animation:tqin .18s ease-out}
+dialog.tq-drawer .dbody{flex:1;overflow:auto}
+dialog.tq-drawer .fgrid{grid-template-columns:1fr 1fr}
+@keyframes tqin{from{transform:translateX(40px);opacity:.3}}
+.tq-et{grid-column:1/-1;border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.tq-et-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;color:var(--fg)}
+.tq-et-h select{margin-left:auto;max-width:210px}
+.tq-et ul{list-style:none;margin:0;padding:0}
+.tq-et li{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)}
+.tq-et li:last-child{border-bottom:0}
+.tq-et li label{flex:1;display:flex;flex-direction:row!important;align-items:center;gap:8px;color:var(--fg);font-size:14px;margin:0}
+.tq-et li.ok span{text-decoration:line-through;opacity:.6}
+.tq-et li .icon{min-width:30px;min-height:30px}
+.tq-et-add{display:flex;gap:8px;margin-top:8px}
+.tq-et-add input{flex:1;min-width:0}
+.tq-ag{grid-column:1/-1}
+.tq-ag .hint{margin:4px 0 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media (max-width:760px){
+  .tq-gh{top:56px}
+  .tq-row .rowmenu>summary{opacity:.7}
+  .tq-row .tq-lemb span{display:none}
+  dialog.tq-drawer .fgrid{grid-template-columns:1fr}
+  .tq-bar{left:8px;right:8px;transform:none;bottom:10px;padding:6px;flex-wrap:nowrap;gap:5px;font-size:13px;justify-content:space-between}.tq-bar .lg{display:none}.tq-bar .sm{display:inline;font-size:18px}.tq-bar .sm2{display:inline}.tq-bar .btn{padding:0 9px;font-size:13px}.tq-bar>span{padding-left:6px;white-space:nowrap}
+  .tq-head .tq-hacts{margin-left:0;width:100%;justify-content:space-between}
+}`;document.head.appendChild(st)})();
+
+const MODELOS_TAR={
+  abertura:{nome:'Abertura de empresa',re:/\babertura\b/,etapas:['Consulta de viabilidade na prefeitura','Receber documentos dos sócios','Elaborar o contrato social','Registrar na Junta Comercial','Obter o CNPJ na Receita Federal','Inscrição estadual e municipal','Alvará de funcionamento','Opção pelo Simples Nacional','Cadastrar o cliente no sistema']},
+  alteracao:{nome:'Alteração contratual',re:/\balteracao contratual\b|\balteracao do contrato\b/,etapas:['Receber os dados da alteração','Elaborar a alteração contratual','Colher as assinaturas','Registrar na Junta Comercial','Atualizar o CNPJ na Receita Federal','Atualizar inscrições e alvará','Atualizar o cadastro no sistema']},
+  irpf:{nome:'Declaração de IRPF',re:/\birpf\b|\bimposto de renda\b|\bdeclaracao de ir\b/,etapas:['Pedir os documentos ao cliente','Conferir os informes de rendimentos','Lançar na declaração','Revisar com o cliente','Transmitir','Enviar recibo e DARF ao cliente']},
+  baixa:{nome:'Baixa de empresa',re:/\bbaixa (de|da|do) (empresa|cnpj|mei)\b|\bencerramento\b|\bbaixar (a )?empresa\b/,etapas:['Verificar pendências e certidões','Entregar as declarações finais','Elaborar o distrato','Registrar a baixa na Junta Comercial','Baixar o CNPJ na Receita Federal','Baixar inscrições estadual e municipal','Inativar o cliente no sistema']}
+};
+const tqDow=iso=>new Date(iso+'T12:00').getDay();
+const tqProxSeg=()=>addDays(todayISO,((8-tqDow(todayISO))%7)||7);
+const tqFimSem=()=>addDays(todayISO,(7-tqDow(todayISO))%7);
+const tqDias=(a,b)=>Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);
+const DIAS_C=['dom','seg','ter','qua','qui','sex','sáb'];
+function tqQuando(t){
+  if(!t.data)return['',''];const am=addDays(todayISO,1);
+  if(tarAtrasada(t))return[dBR(t.data).slice(0,5),'late'];
+  if(t.data<=todayISO)return['Hoje','hoje'];if(t.data===am)return['Amanhã',''];
+  if(t.data<=addDays(todayISO,6))return[DIAS_C[tqDow(t.data)]+', '+dBR(t.data).slice(0,5),''];
+  return[dBR(t.data).slice(0,5),''];
+}
+/* lembrete pelo WhatsApp do que falta o cliente mandar */
+function tqMsgLemb(t,c){const pn=String(c.contato||c.nome||'').trim().split(/\s+/)[0];
+  return `Olá${pn?', '+pn:''}! Tudo bem? Para concluirmos "${t.titulo}", ainda precisamos de: ${t.aguarda&&t.aguarda.o||'alguns documentos'}. Pode nos enviar quando puder? Obrigado! JM Gestão Contábil`}
+function tqLembLink(t,c){const f=c&&foneWa(c.telefone);return f?`https://wa.me/${f}?text=${encodeURIComponent(tqMsgLemb(t,c))}`:''}
+
+/* linha enxuta: bolinha, título, uma linha de detalhes e, à direita, data e ações */
+itemTarefa=function(t){
+  const c=t.cliente_id?cliById(t.cliente_id):null,done=!!t.feito_em,late=tarAtrasada(t);
+  const et=Array.isArray(t.etapas)?t.etapas:[],nOk=et.filter(x=>x.ok).length;
+  const ag=!done&&t.status==='aguardando';const dEsp=ag&&t.aguarda&&t.aguarda.desde?tqDias(t.aguarda.desde,todayISO):null;
+  const sub=[];
+  if(c)sub.push(esc(c.nome));
+  if(et.length)sub.push(`${ic('etapas')} ${nOk} de ${et.length} etapas`);
+  if(ag)sub.push(`<span class="ag">Aguardando ${esc(t.aguarda&&t.aguarda.o||'cliente')}${dEsp!=null?(dEsp>0?` há ${dEsp} dia${dEsp===1?'':'s'}`:' desde hoje'):''}</span>${t.aguarda&&t.aguarda.ult?` lembrado em ${dBR(t.aguarda.ult).slice(0,5)}`:''}`);
+  else if(!done&&t.status==='andamento')sub.push('Em andamento');
+  if(t.recorrencia&&t.recorrencia!=='nenhuma')sub.push(RECORR[t.recorrencia].toLowerCase());
+  if(done)sub.push(`<span class="pos">concluída em ${dBR(t.feito_em)}</span>`);
+  if(t.obs)sub.push(esc(t.obs));
+  const [q,qc]=done?['','']:tqQuando(t);
+  const lk=ag&&PODE_TAR?tqLembLink(t,c):'';
+  const adiar=!done&&PODE_TAR?`<details class="rowmenu"><summary class="icon" aria-label="Adiar ${esc(t.titulo)}" title="Adiar">${ic('adiar')}</summary><div class="mmenu" role="menu">
+      <button type="button" data-act="tqAdiar" data-id="${esc(t.id)}" data-p="amanha">Amanhã</button>
+      <button type="button" data-act="tqAdiar" data-id="${esc(t.id)}" data-p="segunda">Próxima segunda (${dBR(tqProxSeg()).slice(0,5)})</button>
+      <button type="button" data-act="tqAdiar" data-id="${esc(t.id)}" data-p="semana">Daqui a uma semana</button>
+      <label>Outra data<input type="date" data-tqadiar="${esc(t.id)}" min="${todayISO}"></label></div></details>`:'';
+  return `<li class="tk-row tq-row${done?' done':''}${late?' late':''}" data-tid="${esc(t.id)}"><input type="checkbox" class="tq-ck" tabindex="-1" aria-label="Selecionar ${esc(t.titulo)}"${S.tqSel&&S.tqSel.has(t.id)?' checked':''}>
+    <button class="tk-chk${done?' on':''}" data-act="tarTog" data-id="${esc(t.id)}" aria-label="${done?'Reabrir':'Concluir'} ${esc(t.titulo)}">${done?ic('check'):''}</button>
+    <div class="tq-main"><button type="button" class="tq-tit" data-act="tarEdit" data-id="${esc(t.id)}">${esc(t.titulo)}</button>${sub.length?`<div class="tq-sub">${sub.map(x=>`<span>${x}</span>`).join('')}</div>`:''}</div>
+    <span class="tq-side">${lk?`<a class="tq-lemb" href="${esc(lk)}" target="_blank" rel="noopener" data-tqlemb="${esc(t.id)}" title="Lembrar o cliente pelo WhatsApp">${ic('wa')}<span>Lembrar</span></a>`:''}${q?`<span class="tq-dt ${qc}">${q}</span>`:''}${adiar}</span></li>`;
+};
+
+/* adição rápida: "Enviar DAS Metal tech amanhã", "IRPF João 15/03", "Abertura empresa Maria segunda" */
+const tqAcento=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/a/gi,'[aáàâãä]').replace(/e/gi,'[eéêè]').replace(/i/gi,'[iíî]').replace(/o/gi,'[oóôõö]').replace(/u/gi,'[uúûü]').replace(/c/gi,'[cç]');
+function tqParse(txt){
+  let s=' '+String(txt||'')+' ';let data=null,dataTxt='';
+  const tira=(re,fn)=>{if(data)return;const m=s.match(re);if(!m)return;const d=fn(m);if(!d)return;data=d;dataTxt=m[0].trim();s=s.replace(m[0],' ')};
+  tira(/\s(?:para\s+|pra\s+)?depois de amanh[aã]\s/i,()=>addDays(todayISO,2));
+  tira(/\s(?:para\s+|pra\s+)?amanh[aã]\s/i,()=>addDays(todayISO,1));
+  tira(/\s(?:para\s+|pra\s+)?hoje\s/i,()=>todayISO);
+  tira(/\s(?:para\s+|pra\s+|na\s+)?(?:semana que vem|pr[oó]xima semana)\s/i,()=>tqProxSeg());
+  tira(/\s(?:para\s+|pra\s+|em\s+|dia\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\s/,m=>{const dd=+m[1],mm=+m[2];if(dd<1||dd>31||mm<1||mm>12)return null;let y=m[3]?+m[3]:+todayISO.slice(0,4);if(y<100)y+=2000;let iso=`${y}-${pad(mm)}-${pad(dd)}`;if(!m[3]&&iso<addDays(todayISO,-60))iso=`${y+1}-${pad(mm)}-${pad(dd)}`;return iso});
+  tira(/\s(?:para\s+|pra\s+|até\s+|ate\s+)?dia\s+(\d{1,2})\s/i,m=>{const dd=+m[1];if(dd<1||dd>31)return null;let iso=todayISO.slice(0,8)+pad(dd);if(iso<todayISO)iso=addMonths(todayISO.slice(0,8)+'01',1).slice(0,8)+pad(dd);return iso});
+  tira(/\s(?:para\s+|pra\s+|na\s+|no\s+|at[eé]\s+)?(?:pr[oó]xim[ao]\s+)?(segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo)(?:-feira)?\s/i,m=>{const w=['domingo','segunda','terca','quarta','quinta','sexta','sabado'].indexOf(norm(m[1]));if(w<0)return null;return addDays(todayISO,((w-tqDow(todayISO)+7)%7)||7)});
+  /* cliente: o nome completo escrito no texto (o mais longo) ou "@começo do nome" */
+  let cli=null,ns=' '+norm(s)+' ';
+  const at=s.match(/@(\S{2,})/);
+  const ativos=clientes().filter(c=>c.status==='Ativo'&&c.nome);
+  if(at){const p=norm(at[1]);cli=ativos.filter(c=>norm(c.nome).replace(/\s/g,'').startsWith(p)).sort((a,b)=>a.nome.length-b.nome.length)[0]||null;if(cli)s=s.replace(at[0],' ')}
+  if(!cli){for(const c of ativos){const n=norm(c.nome);if(n.length>=3&&ns.includes(' '+n+' ')&&(!cli||n.length>norm(cli.nome).length))cli=c}
+    if(cli){const re=new RegExp('(^|\\s)'+tqAcento(cli.nome.trim()).replace(/\s+/g,'\\s+')+'(?=\\s|$)','i');s=s.replace(re,' ')}}
+  let titulo=s.replace(/\s+/g,' ').trim().replace(/\s+(para|pra|p\/|do|da|de|no|na|em|-|–)$/i,'').replace(/^(-|–)\s*/,'').trim();
+  if(!titulo&&cli)titulo=cli.nome;
+  const nt=norm(titulo);let modelo=null;for(const [k,m] of Object.entries(MODELOS_TAR))if(m.re.test(nt)){modelo=k;break}
+  return{titulo,data,dataTxt,cli,modelo};
+}
+S.tqData=S.tqData||null;S.tqSemModelo=false;
+function tqPrevHtml(P){
+  if(!P||!P.titulo)return `<span>Escreva a tarefa e, se quiser, o cliente e o dia: <i>Enviar DAS Metal tech amanhã</i>, <i>IRPF João 15/03</i>.</span>`;
+  const d=P.data||S.tqData||todayISO;
+  return `<span class="p">${ic('hoje')} ${d===todayISO?'Hoje':d===addDays(todayISO,1)?'Amanhã':DIAS_C[tqDow(d)]+', '+dBR(d)}</span>${P.cli?`<span class="p">${ic('clientes')} ${esc(P.cli.nome)}</span>`:''}${P.modelo?`<button type="button" class="p${S.tqSemModelo?' off':''}" data-act="tqModTog" title="Clique para ${S.tqSemModelo?'usar':'não usar'} as etapas do modelo">${ic('etapas')} ${MODELOS_TAR[P.modelo].etapas.length} etapas de ${esc(MODELOS_TAR[P.modelo].nome)}</button>`:''}`;
+}
+function tqCriar(txt){
+  const P=tqParse(txt);if(!P.titulo)return null;
+  const t={id:uid('t'),titulo:P.titulo,data:P.data||S.tqData||todayISO,recorrencia:'nenhuma'};
+  if(P.cli)t.cliente_id=P.cli.id;
+  if(P.modelo&&!S.tqSemModelo)t.etapas=MODELOS_TAR[P.modelo].etapas.map(x=>({t:x,ok:false}));
+  let aviso='';if(soUteis()){t.util=true;const d=diaUtil(t.data);if(d!==t.data){t.data=d;aviso=` Ficou para ${dBR(d)}: a equipe trabalha só em dias úteis.`}}
+  if(!S.tar.lista)S.tar.lista={itens:[]};S.tar.lista.itens.push(t);S._acao=`Nova tarefa: ${t.titulo}`;saveTar();
+  S.tqData=null;S.tqSemModelo=false;render();toast(aviso?`Tarefa criada para ${dBR(t.data)}: a equipe trabalha só em dias úteis.`:`Tarefa criada para ${t.data===todayISO?'hoje':dBR(t.data)}.`);
+  setTimeout(()=>{const i=main.querySelector('[data-tqform] input');if(i)i.focus()},0);
+  return t;
+}
+
+/* adiar: amanhã, próxima segunda, uma semana ou outra data. Numa tarefa que se repete, a próxima ocorrência continua na data original. */
+function tqAlvo(p){return p==='amanha'?addDays(todayISO,1):p==='segunda'?tqProxSeg():p==='semana'?addDays(todayISO,7):/^\d{4}-\d{2}-\d{2}$/.test(p||'')?p:null}
+function tqAdiar(ids,p){
+  const d0=tqAlvo(p);if(!d0)return;let n=0,d=d0;
+  for(const id of ids){const t=tarefas().find(x=>x.id===id);if(!t||t.feito_em)continue;
+    d=t.util||soUteis()?diaUtil(d0):d0;if(t.recorrencia&&t.recorrencia!=='nenhuma'&&!t.dataOrig&&t.data)t.dataOrig=t.data;t.data=d;n++}
+  if(!n)return;S._acao=n===1?`Tarefa adiada para ${dBR(d)}`:`${n} tarefas adiadas para ${dBR(d)}`;saveTar();render();
+  toast(n===1?`Adiada para ${d===addDays(todayISO,1)?'amanhã':dBR(d)}.`:`${n} tarefas adiadas para ${dBR(d)}.`);
+}
+{const _ct=concluirTar;concluirTar=function(t,data){
+  if(!t.dataOrig)return _ct(t,data);
+  const d=t.data;t.data=t.dataOrig;_ct(t,data);t.data=d;delete t.dataOrig;
+  if(t.proxId){const n=tarefas().find(x=>x.id===t.proxId);if(n)delete n.dataOrig}}}
+
+/* lista da aba Tarefas: grupos por data com título fixo, "+ Adicionar" em cada grupo e seleção em lote */
+S.tqSel=S.tqSel||new Set();S.tqSelOn=false;
+function tqLista(){
+  const ab=tarefas().filter(t=>!t.feito_em);
+  const am=addDays(todayISO,1),fs=tqFimSem();
+  const G=[['atr','Atrasadas',t=>tarAtrasada(t),null],['hoje','Hoje',t=>t.data&&t.data<=todayISO,todayISO],['am','Amanhã',t=>t.data===am,am],
+    ['sem','Esta semana',t=>t.data>am&&t.data<=fs,null],['dep','Depois',t=>t.data>am,null],['sd','Sem data',t=>!t.data,null]];
+  const por=Object.fromEntries(G.map(g=>[g[0],[]]));
+  for(const t of ab){const g=G.find(x=>x[2](t));por[g?g[0]:'sd'].push(t)}
+  for(const k in por)por[k].sort((a,b)=>String(a.data||'9').localeCompare(String(b.data||'9'))||String(a.titulo).localeCompare(String(b.titulo),'pt-BR'));
+  const add=(d,txt)=>PODE_TAR&&!S.tqSelOn?`<button type="button" class="tq-add" data-act="tqAddEm" data-d="${d}">${ic('plus')}${txt}</button>`:'';
+  const vazioHoje=!por.atr.length&&!por.hoje.length;
+  const grupos=G.map(([k,n,,d])=>{const l=por[k];
+    if(k==='hoje'&&vazioHoje)return `<div class="tq-g" data-g="hoje"><div class="tq-gh">Hoje</div><div class="tq-vazio"><span class="ok">${ic('check')}</span><b>Tudo em dia por hoje</b><span>Nenhuma tarefa atrasada ou para hoje.</span></div>${add(todayISO,'Adicionar para hoje')}</div>`;
+    if(!l.length)return '';
+    return `<div class="tq-g" data-g="${k}"><div class="tq-gh${k==='atr'?' late':''}">${n} <small>${l.length}</small></div><ul class="list tq-ul">${l.map(itemTarefa).join('')}</ul>${d?add(d,'Adicionar tarefa'):''}</div>`}).join('');
+  const sel=S.tqSelOn,nSel=[...S.tqSel].filter(id=>ab.some(t=>t.id===id)).length;
+  const tog=`<span class="kb-tog" role="group" aria-label="Forma de ver as tarefas"><button type="button" data-tview="lista" class="on">Lista</button><button type="button" data-tview="quadro">Quadro</button></span>`;
+  return `<div class="panel tk-sec${sel?' tq-selon':''}" id="h-lista"><div class="tq-head"><h3>Tarefas em aberto <small>${ab.length}</small></h3><span class="tq-hacts">${PODE_TAR&&ab.length?`<button type="button" class="btn small" data-act="tqSelTog" aria-pressed="${sel}">${sel?'Cancelar seleção':'Selecionar'}</button>`:''}${tog}</span></div>
+    ${PODE_TAR&&!sel?`<form class="tq-quick" data-tqform autocomplete="off"><span class="tq-plus" aria-hidden="true">+</span><input name="q" type="text" aria-label="Adicionar tarefa" placeholder="${S.tqData&&S.tqData!==todayISO?`Nova tarefa para ${S.tqData===am?'amanhã':dBR(S.tqData)}`:'Adicionar tarefa: “Enviar DAS Metal tech amanhã”'}"><button class="btn primary small" type="submit">Adicionar</button></form><div class="tq-prev" aria-live="polite">${tqPrevHtml(null)}</div>`:''}
+    ${ab.length?grupos:`<div class="tq-vazio"><span class="ok">${ic('check')}</span><b>Nenhuma tarefa em aberto</b><span>Use o campo acima para criar a primeira.</span></div>`}
+    ${sel?`<div class="tq-bar" role="toolbar" aria-label="Ações nas tarefas selecionadas"><span><b data-tqn>${nSel}</b><span class="lg" data-tqtxt> selecionada${nSel===1?'':'s'}</span><span class="sm2"> sel.</span></span>
+      <button type="button" class="btn primary small" data-act="tqLote" data-p="concluir"${nSel?'':' disabled'}>${ic('check')}Concluir</button>
+      <button type="button" class="btn small" data-act="tqLote" data-p="amanha"${nSel?'':' disabled'}><span class="lg">Adiar p/&nbsp;</span>amanhã</button>
+      <button type="button" class="btn small" data-act="tqLote" data-p="segunda"${nSel?'':' disabled'}><span class="lg">Adiar p/&nbsp;</span>segunda</button>
+      <button type="button" class="btn small" data-act="tqSelTog" aria-label="Cancelar seleção"><span class="lg">Cancelar</span><span class="sm">×</span></button></div>`:''}</div>`;
+}
+{const _qt=quadroTarefas;quadroTarefas=function(D){return quadroTar()?_qt(D):''}}
+/* Lista passa a ser a forma padrão (Quadro continua a um clique) */
+quadroTar=function(){try{return localStorage.getItem('jm-tarview2')==='quadro'}catch(e){return false}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-tview]');if(!b)return;try{localStorage.setItem('jm-tarview2',b.dataset.tview)}catch(_){}},true);
+/* troca a lista antiga da aba Tarefas pela nova (acha o painel #h-lista e o fim dele) */
+function tqTrocaPainel(h){
+  const i=h.indexOf('<div class="panel tk-sec" id="h-lista">');if(i<0)return h;
+  const re=/<div\b|<\/div>/g;re.lastIndex=i;let n=0,m,fim=-1;
+  while((m=re.exec(h))){if(m[0]==='</div>'){n--;if(!n){fim=re.lastIndex;break}}else n++}
+  return fim<0?h:h.slice(0,i)+tqLista()+h.slice(fim);
+}
+HOJE_POS.push(h=>{try{return S.hAba==='tar'&&!quadroTar()?tqTrocaPainel(h):h}catch(e){console.error(e);return h}});
+
+/* eventos */
+main.addEventListener('input',e=>{const i=e.target.closest('[data-tqform] input');if(!i)return;const pv=main.querySelector('.tq-prev');if(pv)pv.innerHTML=tqPrevHtml(i.value.trim()?tqParse(i.value):null)});
+main.addEventListener('submit',e=>{const f=e.target.closest('[data-tqform]');if(!f)return;e.preventDefault();e.stopPropagation();if(!PODE_TAR)return;
+  const v=f.querySelector('input').value.trim();if(!v){f.querySelector('input').focus();return}tqCriar(v)},true);
+main.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.closest('[data-tqform] input')&&S.tqData){S.tqData=null;render()}});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');
+  /* modo seleção: tocar na linha marca ou desmarca */
+  if(S.tqSelOn){const r=e.target.closest('#h-lista .tq-row[data-tid]');if(r&&(!b||['tarTog','tarEdit'].includes(b.dataset.act))){e.preventDefault();e.stopImmediatePropagation();
+      const id=r.dataset.tid;if(S.tqSel.has(id))S.tqSel.delete(id);else S.tqSel.add(id);r.classList.toggle('sel',S.tqSel.has(id));const ck=r.querySelector('.tq-ck');if(ck)ck.checked=S.tqSel.has(id);
+      const n=S.tqSel.size,bar=main.querySelector('.tq-bar');if(bar){bar.querySelector('[data-tqn]').textContent=n;bar.querySelector('[data-tqtxt]').textContent=` selecionada${n===1?'':'s'}`;bar.querySelectorAll('[data-act="tqLote"]').forEach(x=>x.disabled=!n)}return}}
+  const lm=e.target.closest('[data-tqlemb]');if(lm){const t=tarefas().find(x=>x.id===lm.dataset.tqlemb);if(t&&t.aguarda){t.aguarda.ult=todayISO;S._acao=`Lembrete ao cliente: ${t.titulo}`;saveTar();setTimeout(render,300)}return}
+  if(!b)return;const a=b.dataset.act;
+  if(a==='tqAdiar'){e.preventDefault();e.stopPropagation();b.closest('details')?.removeAttribute('open');tqAdiar([b.dataset.id],b.dataset.p);return}
+  if(a==='tqAddEm'){e.preventDefault();S.tqData=b.dataset.d;render();const i=main.querySelector('[data-tqform] input');if(i){i.scrollIntoView({block:'center'});i.focus()}return}
+  if(a==='tqModTog'){e.preventDefault();S.tqSemModelo=!S.tqSemModelo;const i=main.querySelector('[data-tqform] input');const pv=main.querySelector('.tq-prev');if(pv&&i)pv.innerHTML=tqPrevHtml(tqParse(i.value));return}
+  if(a==='tqSelTog'){e.preventDefault();S.tqSelOn=!S.tqSelOn;S.tqSel=new Set();render();return}
+  if(a==='tqLote'){e.preventDefault();const ids=[...S.tqSel].filter(id=>tarefas().some(t=>t.id===id&&!t.feito_em));if(!ids.length)return;const p=b.dataset.p;
+    if(p==='concluir'){if(!confirm(`Concluir ${ids.length} tarefa${ids.length>1?'s':''}?`))return;
+      S._acao=`Conclusão de ${ids.length} tarefa(s)`;ids.forEach(id=>{const t=tarefas().find(x=>x.id===id);if(t)concluirTar(t,diaFeito())});saveTar();S.tqSelOn=false;S.tqSel=new Set();render();toast(`${ids.length} tarefa${ids.length>1?'s concluídas':' concluída'}.`)}
+    else{const d=tqAlvo(p);if(!confirm(`Adiar ${ids.length} tarefa${ids.length>1?'s':''} para ${dBR(d)}?`))return;S.tqSelOn=false;S.tqSel=new Set();tqAdiar(ids,p)}
+    return}
+},true);
+document.addEventListener('change',e=>{const i=e.target.closest('[data-tqadiar]');if(!i||!i.value)return;i.closest('details')?.removeAttribute('open');tqAdiar([i.dataset.tqadiar],i.value)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.tqSelOn&&!(window.dlg&&dlg.open)){S.tqSelOn=false;S.tqSel=new Set();render()}});
+RENDER_DEPOIS.push(()=>{if(S.tqSelOn&&!(S.tab==='hoje'&&S.hAba==='tar')){S.tqSelOn=false;S.tqSel=new Set()}});
+
+/* painel lateral da tarefa: abre à direita, com etapas e "aguardando o quê" */
+{const _ot=openTarefa;openTarefa=function(id,pre){
+  _ot(id,pre);
+  const t0=id?tarefas().find(t=>t.id===id):null;
+  dlg.classList.add('tq-drawer');dlg.addEventListener('close',()=>dlg.classList.remove('tq-drawer'),{once:true});
+  let E=(t0&&Array.isArray(t0.etapas)?t0.etapas:(pre&&pre.etapas)||[]).map(x=>({t:x.t,ok:!!x.ok}));
+  const ag0=t0&&t0.aguarda||{};
+  const grid=dlg.querySelector('.fgrid');if(!grid)return;
+  const stLab=dlg.querySelector('[data-k="_st"]')?.closest('label');
+  const c0=t0&&t0.cliente_id?cliById(t0.cliente_id):null;
+  const agHtml=`<div class="tq-ag" data-tqagbox><label>Aguardando do cliente<input type="text" data-tqk="ag" value="${esc(t0&&t0.status==='aguardando'?ag0.o||'':'')}" placeholder="Ex.: extrato bancário de novembro" ${PODE_TAR?'':'disabled'}></label>
+    ${t0&&t0.status==='aguardando'&&ag0.desde?`<p class="hint">Esperando há ${tqDias(ag0.desde,todayISO)} dia(s), desde ${dBR(ag0.desde)}${ag0.ult?`; último lembrete em ${dBR(ag0.ult)}`:''}.${c0&&tqLembLink(t0,c0)?` <a class="btn small" href="${esc(tqLembLink(t0,c0))}" target="_blank" rel="noopener" data-tqlemb="${esc(t0.id)}">${ic('wa')}Lembrar pelo WhatsApp</a>`:''}</p>`:'<p class="hint">Preencha quando depender do cliente: a tarefa fica como "aguardando" e não conta como atrasada.</p>'}</div>`;
+  if(stLab)stLab.insertAdjacentHTML('afterend',agHtml);else grid.insertAdjacentHTML('beforeend',agHtml);
+  grid.querySelector('[data-tqagbox]').insertAdjacentHTML('afterend','<div class="tq-et" data-tqet></div>');
+  const box=grid.querySelector('[data-tqet]');
+  const vivo=()=>t0?tarefas().find(x=>x.id===t0.id):null;
+  const grava=()=>{const v=vivo();if(!v||!PODE_TAR)return;if(E.length)v.etapas=E.map(x=>({...x}));else delete v.etapas;S._acao=`Etapas: ${v.titulo}`;saveTar();render()};
+  const desenha=()=>{const ok=E.filter(x=>x.ok).length;
+    box.innerHTML=`<div class="tq-et-h"><b>${ic('etapas')} Etapas</b>${E.length?`<span class="muted">${ok} de ${E.length}</span><span class="prog" style="width:80px"><span style="width:${ok/E.length*100}%;background:var(--rec)"></span></span>`:'<span class="muted">nenhuma</span>'}
+      ${PODE_TAR?`<select data-tqmod aria-label="Usar etapas de um modelo"><option value="">Usar modelo…</option>${Object.entries(MODELOS_TAR).map(([k,m])=>`<option value="${k}">${esc(m.nome)}</option>`).join('')}</select>`:''}</div>
+      ${E.length?`<ul>${E.map((x,i)=>`<li class="${x.ok?'ok':''}"><label><input type="checkbox" data-tqe="${i}"${x.ok?' checked':''}${PODE_TAR?'':' disabled'}><span>${esc(x.t)}</span></label>${PODE_TAR?`<button type="button" class="icon" data-tqedel="${i}" aria-label="Remover a etapa ${esc(x.t)}">×</button>`:''}</li>`).join('')}</ul>`:''}
+      ${PODE_TAR?`<div class="tq-et-add"><input type="text" data-tqenew placeholder="Nova etapa" aria-label="Nova etapa"><button type="button" class="btn small" data-tqeadd>Adicionar etapa</button></div>`:''}
+      ${t0&&E.length?'<p class="hint" style="margin:6px 0 0">Marcar uma etapa grava na hora.</p>':''}`;
+    const ni=box.querySelector('[data-tqenew]');if(ni)ni.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();box.querySelector('[data-tqeadd]').click()}}};
+  desenha();
+  const oi=dlg.oninput,oc=dlg.onclick;
+  const stSel=()=>dlg.querySelector('[data-k="_st"]');
+  dlg.oninput=dlg.onchange=e=>{const tg=e.target;
+    if(tg.dataset.tqe!=null){if(e.type!=='change')return;E[+tg.dataset.tqe].ok=tg.checked;if(t0)grava();desenha();return}
+    if(tg.matches('[data-tqmod]')){if(e.type!=='change')return;const m=MODELOS_TAR[tg.value];if(m){const tem=new Set(E.map(x=>norm(x.t)));m.etapas.forEach(x=>{if(!tem.has(norm(x)))E.push({t:x,ok:false})});if(t0)grava();desenha()}return}
+    if(tg.matches('[data-tqenew]'))return;
+    if(tg.dataset.tqk==='ag'){const s=stSel();if(tg.value.trim()&&s&&s.value!=='aguardando'&&s.value!=='concluida'){s.value='aguardando';oi&&oi({target:s,type:'change'})}return}
+    oi&&oi(e);
+    if(tg.dataset.k==='_st'&&tg.value!=='aguardando'){const a=dlg.querySelector('[data-tqk="ag"]');if(a)a.value=''}
+  };
+  dlg.onclick=e=>{
+    if(e.target.closest('[data-tqedel]')){E.splice(+e.target.closest('[data-tqedel]').dataset.tqedel,1);if(t0)grava();desenha();return}
+    if(e.target.closest('[data-tqeadd]')){const i=box.querySelector('[data-tqenew]');const v=String(i&&i.value||'').trim();if(!v){i&&i.focus();return}E.push({t:v,ok:false});if(t0)grava();desenha();box.querySelector('[data-tqenew]')?.focus();return}
+    if(e.target.closest('[data-tqlemb]'))return;
+    if(e.target.closest('[data-save]')){
+      const agTxt=String(dlg.querySelector('[data-tqk="ag"]')?.value||'').trim();
+      const n0=tarefas().length;oc&&oc(e);if(dlg.open)return;
+      const t=t0?tarefas().find(x=>x.id===t0.id):S.tar.lista&&S.tar.lista.itens[n0];if(!t)return;
+      if(E.length)t.etapas=E.map(x=>({...x}));else delete t.etapas;
+      if(!t.feito_em&&t.status==='aguardando'&&agTxt){t.aguarda={...(ag0.o!==undefined?ag0:{}),o:agTxt,desde:ag0.desde||todayISO}}else delete t.aguarda;
+      saveTar();render();return}
+    oc&&oc(e);
+  };
+}}
+
 /* ================= DESIGN 2027: menu agrupado, busca rápida (Ctrl+K) e botão Novo =================
    Só interface: usa as mesmas telas e funções de sempre, não grava nada por conta própria. */
 const NAV_GRUPOS=[
