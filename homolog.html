@@ -768,7 +768,7 @@ function avisoReceita(){
   const q=cfg().consultaCnpj;
   return `<div class="panel" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-color:color-mix(in srgb,var(--warning) 45%,var(--border))"><span class="tk-ic late" style="color:var(--warning)">${ic('alert')}</span><span class="grow"><b>${n} mudança(s) de cadastro para revisar</b><span class="muted" style="display:block;font-size:13px">${q&&q.em?`A consulta dos CNPJs na Receita de ${new Date(q.em).toLocaleDateString('pt-BR')} encontrou diferenças nos seus clientes.`:'CNPJs e dados da Receita aguardando o seu OK.'} Nada muda sem a sua aprovação.</span></span><button class="btn primary" data-act="verSug">Revisar agora</button></div>`;
 }
-function vDash(){
+function vDashBase(){
   const ano=S.ano,R=S.ref<0?0:S.ref,ym=ano+'-'+pad(R+1);
   // pago/recebido pelo mês do pagamento; pendente pelo mês do vencimento
   const s=(t,st)=>allMovs().filter(m=>m.tipo===t&&(st?(m.status==='Pago'&&dCaixa(m).startsWith(ym)):(m.status!=='Pago'&&m.data.startsWith(ym)))).reduce((a,m)=>a+(+m.valor||0),0);
@@ -813,6 +813,9 @@ function vDash(){
       </tbody></table></div>`:'<p class="hint">Cadastre clientes na aba Clientes.</p>'}</div>
   </div>`;
 }
+/* Painel: acabamentos do HTML, na ordem de registro */
+const DASH_POS=[];
+function vDash(){let h=vDashBase();for(const f of DASH_POS)h=f(h);return h}
 
 /* ================= MOVIMENTAÇÕES ================= */
 function movFiltradas(){
@@ -1092,7 +1095,7 @@ function openCli(id,pre){openCliBase(id,pre);for(const f of CLI_FICHA)f(id,pre)}
 /* ================= ORÇAMENTO: comparativo ================= */
 function orcHdr(){return ph('Orçamento',`Orçado x realizado de ${S.ano}`,yearSel())}
 function orcSub(){return `<div class="subtabs" role="group" aria-label="Visão"><button data-act="orcView" data-v="comp" aria-pressed="${S.orcView==='comp'}">Orçado x realizado</button><button data-act="orcView" data-v="edit" aria-pressed="${S.orcView==='edit'}">Editar orçamento</button></div>`}
-function vOrcComp(){
+function vOrcCompBase(){
   const ano=S.ano;
   if(!O(ano)&&!idx()[ano])return orcHdr()+`<div class="bar-tools">${orcSub()}</div>`+emptyYear(ano);
   const rec=totais(ano,'receita'),des=totais(ano,'despesa');
@@ -1114,6 +1117,9 @@ function vOrcComp(){
   ${tabela(ano,'despesa',des)}
   <p class="hint" style="margin-top:14px">Realizado considera movimentações pagas ou recebidas, pelo mês do pagamento ou recebimento. Clique em uma linha para ver mês a mês e o detalhe por lançamento. Clique em um mês da faixa para mudar a referência.</p>`;
 }
+/* Orçado x realizado: blocos extras, na ordem de registro */
+const ORC_POS=[];
+function vOrcComp(){let h=vOrcCompBase();for(const f of ORC_POS)h=f(h);return h}
 function strip(ano,rec,des){
   const R=S.ref;
   const fillR=i=>i>R?rec.P[i]:rec.A[i], fillD=i=>i>R?des.P[i]:des.A[i];
@@ -3105,7 +3111,7 @@ function marcaObg(y,k,on){const d=obgDoc(y);d.feitos=d.feitos||{};d.feitos[k]=on
 function exclObg(y,k,on){const d=obgDoc(y);d.excl=d.excl||{};d.excl[k]=on?{em:todayISO,ts:new Date().toISOString(),...quemFez()}:{em:null,ts:new Date().toISOString()}}
 const obgDesde=()=>cfg().obrigDesde||todayISO;
 function obgStatus(o){const y=+o.venc.slice(0,4);return excluida(y,o.key)?'excluida':feito(y,o.key)?'feito':o.venc<obgDesde()?'anterior':o.venc<todayISO?'atrasado':'pendente'}
-function vObrig(){
+function vObrigBase(){
   if(!cfg().obrigDesde)setTimeout(()=>{S._acao='Início do controle de obrigações';setCfg({obrigDesde:todayISO})},0);
   const [y,mo]=(S.oym||curYM).split('-').map(Number);const mi=mo-1;
   let os=obrigacoesDoMes(y,mi,S.oSt==='excluida');const all=obrigacoesDoMes(y,mi);
@@ -3139,6 +3145,9 @@ function vObrig(){
   ${os.length?`<div class="tscroll"><table class="cards"><thead><tr><th>Cliente</th><th class="l">Obrigação</th><th class="l">Competência</th><th class="l">Regime</th><th>Situação</th></tr></thead><tbody>${rows}</tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nada vence neste mês com esses filtros</h2><p>As obrigações são geradas pelo regime de cada cliente ativo. Ajuste quais valem para cada um na ficha do cliente.</p></div>`}
   <p class="hint" style="margin-top:10px">Prazos padrão, com fim de semana ajustado; feriados não são considerados. Confira prorrogações oficiais e ajuste em "Configurar obrigações". O controle começa em ${dBR(obgDesde())}: vencimentos anteriores não contam como atrasados.</p>`;
 }
+/* Obrigações: abas Por data/Por cliente e ajustes por perfil, na ordem de registro */
+const OBRIG_POS=[];
+function vObrig(){let h=vObrigBase();for(const f of OBRIG_POS)h=f(h);return h}
 function btnExcl(o){const ex=obgStatus(o)==='excluida';return `<button class="icon" data-act="obgExcl" data-k="${esc(o.key)}" data-y="${o.venc.slice(0,4)}" data-n="${esc(o.t.nome+', '+o.c.nome)}" aria-label="${ex?'Restaurar':'Excluir'} ${esc(o.t.nome)} de ${esc(o.c.nome)}" title="${ex?'Restaurar esta obrigação':'Excluir esta obrigação (não se aplica)'}">${ic(ex?'undo':'trash')}</button>`}
 function obrigDoCliente(c){
   const ts=obrTpl().filter(t=>(t.regimes||[]).includes(c.regime));
@@ -3412,8 +3421,11 @@ function cliEm(c,ym){
   return{status:e.status||'Ativo',desde:e.desde,regime:a.regime||c.regime,natureza:a.natureza||'',honorario:+a.honorario||0,treze:!!a.treze,nome};
 }
 const ativoEm=(c,ym)=>cliEm(c,ym).status!=='Inativo';
-function syncCli(c){if(!c.historico||!c.historico.length)return;const e=cliEm(c,curYM);if(e.nome)c.nome=e.nome;c.status=e.status;c.regime=e.regime;c.natureza=e.natureza;c.honorario_mensal=e.honorario;c.treze=e.treze;
+function syncCliBase(c){if(!c.historico||!c.historico.length)return;const e=cliEm(c,curYM);if(e.nome)c.nome=e.nome;c.status=e.status;c.regime=e.regime;c.natureza=e.natureza;c.honorario_mensal=e.honorario;c.treze=e.treze;
   if(e.status==='Inativo'){if(!c.data_inativacao||c.data_inativacao.slice(0,7)<e.desde)c.data_inativacao=e.desde+'-01'}else delete c.data_inativacao}
+/* acertos do cadastro a cada desenho, na ordem de registro */
+const SYNC_CLI=[];
+function syncCli(c){syncCliBase(c);for(const f of SYNC_CLI)f(c)}
 /* clientes que podem ter atividade em algum mês (ativos hoje ou com histórico) */
 const cliComHist=()=>clientes().filter(c=>c.status==='Ativo'||(c.historico&&c.historico.length));
 RENDER_ANTES.push(()=>{clientes().forEach(syncCli)});
@@ -3664,15 +3676,14 @@ function vObrigCli(){
   ${rows.map(r=>{const l=Object.values(r.m),f=l.filter(o=>obgStatus(o)==='feito').length;return `<tr><td><span class="lname">${esc(r.c.nome)}</span><div class="muted" style="font-size:12px">${esc(r.reg)}</div></td>${ts.map(t=>cell(r.m[t.id])).join('')}<td data-l="Feitas" class="${f===l.length?'pos':'muted'}">${f}/${l.length}</td></tr>`}).join('')}
   </tbody></table></div>`;
 }
-const _vObrigBase=vObrig;
-vObrig=function(){
+OBRIG_POS.push(function(h0){
   const tabs=`<div class="bar-tools"><div class="subtabs" role="group" aria-label="Visão"><button data-act="oView" data-v="data" aria-pressed="${S.oView!=='cli'}">Por data</button><button data-act="oView" data-v="cli" aria-pressed="${S.oView==='cli'}">Por cliente</button></div></div>`;
-  let h=_vObrigBase();const i=h.indexOf('<div class="bar-tools">');
+  let h=h0;const i=h.indexOf('<div class="bar-tools">');
   h=h.slice(0,i)+tabs+h.slice(i);
   if(S.oView==='cli'){const a=h.indexOf('<div class="tscroll">'),e=h.indexOf('<p class="hint" style="margin-top:10px">Prazos padrão');
     if(a>=0&&e>a)h=h.slice(0,a)+vObrigCli()+h.slice(e);else if(e>0)h=h.slice(0,e)+vObrigCli()+h.slice(e)}
   return h;
-};
+});
 main.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b||b.tagName==='SELECT'||b.tagName==='INPUT'||b.tagName==='FORM')return;
   switch(b.dataset.act){
@@ -3741,7 +3752,7 @@ if(EQUIPE){
   // textos sem valores
   regTxt=function(c,ym=curYM){const e=cliEm(c,ym);const t=[e.natureza&&e.natureza!==e.regime?e.natureza:null,e.regime].filter(Boolean).join(', ');return e.status==='Inativo'?`Inativo${e.desde&&e.desde>'2001'?' desde '+mesAno(e.desde):''} (era ${t})`:t};
   histTxt=function(x){return x.status==='Inativo'?'Saiu (inativo)':[x.nome||null,x.natureza&&x.natureza!==x.regime?x.natureza:null,x.regime].filter(Boolean).join(', ')};
-  const _vo=vObrig;vObrig=function(){let h=_vo();if(papel()!=='adm')h=h.replace(/<button class="btn" data-act="obgCfg">[\s\S]*?<\/button>/,'');return h};
+  OBRIG_POS.push(function(h0){let h=h0;if(papel()!=='adm')h=h.replace(/<button class="btn" data-act="obgCfg">[\s\S]*?<\/button>/,'');return h});
 }
 /* menu e página conforme o acesso */
 function buildNavEq(){
@@ -3831,7 +3842,7 @@ function vClientesEq(){
   </tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nenhum cliente encontrado</h2><p>Ajuste os filtros.</p></div>`}
   <p class="hint" style="margin-top:10px">O cadastro é mantido no sistema principal e chega aqui algumas vezes por dia. Para corrigir um dado, avise um administrador.</p>`;
 }
-function openCliEq(id){
+function openCliEqBase(id){
   const c=cliById(id);if(!c)return;
   const ts=obrTpl().filter(t=>(t.regimes||[]).includes(c.regime)&&((c.obrig||{})[t.id]??t.padrao));
   const tar=tarefas().filter(t=>t.cliente_id===c.id&&!t.feito_em).sort((a,b)=>a.data.localeCompare(b.data));
@@ -3856,6 +3867,9 @@ function openCliEq(id){
     const te=e.target.closest('[data-act="tarEdit"]');if(te){dlg.close();openTarefa(te.dataset.id)}};
   if(!dlg.open)dlg.showModal();
 }
+/* ficha do cliente na Equipe: blocos extras, na ordem de registro */
+const CLI_FICHA_EQ=[];
+function openCliEq(id){openCliEqBase(id);for(const f of CLI_FICHA_EQ)f(id)}
 main.addEventListener('click',e=>{if(!EQUIPE)return;const r=e.target.closest('[data-act="cliEq"]');if(r)openCliEq(r.dataset.id)});
 main.addEventListener('keydown',e=>{if(!EQUIPE||e.key!=='Enter')return;const r=e.target.closest('[data-act="cliEq"]');if(r)openCliEq(r.dataset.id)});
 
@@ -3866,7 +3880,7 @@ function avisoEquipe(){toast('Tarefas e a configuração das obrigações agora 
 if(!EQUIPE&&!UNIF){
   const i=PAGES.findIndex(p=>p[0]==='obrig');if(i>=0)PAGES.splice(i+1,0,['equipe','Equipe']);
   TITLES.equipe='Equipe';ICON.equipe=ICON.clientes;VIEWS.equipe=()=>vEquipeLink();buildNav();
-  {const _vm=vObrig;vObrig=function(){return _vm().replace(/<button class="btn" data-act="obgCfg">[\s\S]*?<\/button>/,`<span class="muted" style="font-size:13px">Prazos e regimes se configuram no Equipe</span>`)}}
+  {OBRIG_POS.push(function(h0){return h0.replace(/<button class="btn" data-act="obgCfg">[\s\S]*?<\/button>/,`<span class="muted" style="font-size:13px">Prazos e regimes se configuram no Equipe</span>`)});}
   main.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;
     if(SO_EQUIPE.has(b.dataset.act)){e.stopImmediatePropagation();e.preventDefault();avisoEquipe()}},true);
   main.addEventListener('submit',e=>{if(e.target.dataset.act==='tarRapida'){e.stopImmediatePropagation();e.preventDefault();avisoEquipe()}},true);
@@ -4156,7 +4170,7 @@ function criarLinhaFora(t,cat){
   doc.linhas.push({id:uid('l'),tipo:t,nome:cat,grupo,modo:'manual',vinculos:[cat],valores});
   S._acao=`Nova linha no orçamento: ${cat}`;salvar('orcamento',ano);render();toast(`Linha "${cat}" criada em ${grupo}`);
 }
-{const _vo=vOrcComp;vOrcComp=function(){let h=_vo();const ano=S.ano;const add=avisoCarteiraOrc(ano)+blocoForaOrc(ano);const i=h.indexOf('<h2 class="sec">');return i<0||!add?h:h.slice(0,i)+add+h.slice(i)}}
+{ORC_POS.push(function(h0){let h=h0;const ano=S.ano;const add=avisoCarteiraOrc(ano)+blocoForaOrc(ano);const i=h.indexOf('<h2 class="sec">');return i<0||!add?h:h.slice(0,i)+add+h.slice(i)});}
 main.addEventListener('change',e=>{const t=e.target;if(t.dataset.act==='foVinc'&&t.value){S.foOpen=true;S._acao=`"${t.dataset.cat}" somado no orçamento`;vincular(t.dataset.t,t.dataset.cat,t.value)}});
 main.addEventListener('click',e=>{const b=e.target.closest('[data-act="foNova"]');if(b){S.foOpen=true;criarLinhaFora(b.dataset.t,b.dataset.cat)}});
 main.addEventListener('toggle',e=>{if(e.target.matches&&e.target.matches('details[data-fo]'))S.foOpen=e.target.open},true);
@@ -4244,9 +4258,9 @@ if(EQUIPE){
 /* --- principal: encaixa NFS-e e cobrança em lote nas telas --- */
 if(!EQUIPE){
   {/* (camada antiga da Tarefas do dia removida: a tela é a vHoje2) */}
-  {const _vd=vDash;vDash=function(){let h=_vd();h=h.replace('<div class="panel"><h3>Vencidos <small>','<div class="panel"><h3>Vencidos <button class="btn small" data-act="cobLote">'+ic('wa')+'Cobrar todos</button><small>');const nf=nfPendentes();
+  {DASH_POS.push(function(h0){let h=h0;h=h.replace('<div class="panel"><h3>Vencidos <small>','<div class="panel"><h3>Vencidos <button class="btn small" data-act="cobLote">'+ic('wa')+'Cobrar todos</button><small>');const nf=nfPendentes();
     if(nf.length)h=h.replace('<div class="panel" style="margin-bottom:16px"><h3>Tarefas do dia','<div class="panel" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="grow"><b>NFS-e por emitir</b><span class="muted" style="display:block;font-size:13px">'+nf.map(x=>`${mesAno(x.ym)}: ${x.n} serviço(s), ${brl2(x.tot)}`).join('; ')+'</span></span><button class="btn small primary" data-act="goFatNF" data-ym="'+nf[0].ym+'">Abrir faturamento</button></div><div class="panel" style="margin-bottom:16px"><h3>Tarefas do dia');
-    return h}}
+    return h});}
   {const _vf=vFat;vFat=function(){let h=_vf();const cfgNf=`<div class="hint" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:-6px 0 12px">Lembrete de NFS-e nas Tarefas do dia a partir do dia <input type="number" min="1" max="28" data-act="nfDia" value="${nfDia()}" style="width:64px;height:30px"> de cada mês, controlando desde <input type="month" data-act="nfDesde" value="${nfDesde()}" style="height:30px"></div>`;
     const i=h.indexOf('<div class="bar-tools">');return i<0?h:h.slice(0,i)+cfgNf+h.slice(i)}}
 }
@@ -4384,7 +4398,7 @@ const temHon=c=>perDe(c)==='mensal'?+c.honorario_mensal>0:!semCob(perDe(c))&&hon
   if(semCob(p)){e.honorario=0;e.treze=false}
   else if(p!=='mensal'){const q=parcelaEm(c,ym);e.honorario=q?q.v:0;e.treze=false;e.parcela=q}
   return e}}
-{const _sc=syncCli;syncCli=function(c){_sc(c);if(perDe(c)!=='mensal'){c.honorario_mensal=0;c.treze=false}}}
+{SYNC_CLI.push(function(c){if(perDe(c)!=='mensal'){c.honorario_mensal=0;c.treze=false}});}
 if(!EQUIPE){
   const _rt=regTxt;regTxt=function(c,ym=curYM){const t=honTxt(c);if(!t)return _rt(c,ym);const e=cliEm(c,ym);if(e.status==='Inativo')return _rt(c,ym);
     return [e.natureza&&e.natureza!==e.regime?e.natureza:null,e.regime,t].filter(Boolean).join(', ')};
@@ -4829,9 +4843,9 @@ if(!EQUIPE){
     const cs=clientes();for(let i=1;i<L.length;i++){const c=cs[i-1];if(c)L[i]=[...L[i],c.insc_municipal||'',c.insc_estadual||'',c.nire||'',c.aniversario?dBR(c.aniversario):'']}return L};
 }
 if(EQUIPE){
-  const _oe=openCliEq;openCliEq=function(id){_oe(id);const c=cliById(id);if(!c)return;const g=dlg.querySelector('.dbody .fgrid');if(!g)return;
+  CLI_FICHA_EQ.push(function(id){const c=cliById(id);if(!c)return;const g=dlg.querySelector('.dbody .fgrid');if(!g)return;
     const f=(l,v)=>`<div class="fl">${l}<b style="color:var(--fg);font-weight:500">${esc(v||'—')}</b></div>`;
-    g.insertAdjacentHTML('beforeend',f('Aniversário',c.aniversario?dBR(c.aniversario):'')+f('Inscrição municipal',c.insc_municipal)+f('Inscrição estadual',c.insc_estadual)+f('NIRE',c.nire))};
+    g.insertAdjacentHTML('beforeend',f('Aniversário',c.aniversario?dBR(c.aniversario):'')+f('Inscrição municipal',c.insc_municipal)+f('Inscrição estadual',c.insc_estadual)+f('NIRE',c.nire))});
 }
 
 
@@ -4929,9 +4943,9 @@ function blocoRenov(d){
 main.addEventListener('click',e=>{const b=e.target.closest('[data-act="renovOk"]');if(!b)return;e.preventDefault();
   const c=cliById(b.dataset.c);if(!c)return;const k=b.dataset.k;const novo=addAnos(c[k]>=todayISO?c[k]:todayISO,1);
   c[k]=novo;S._acao=`Renovação registrada: ${c.nome}`;salvar('cadastros','clientes');render();toast(`Próxima renovação em ${dBR(novo)}. Ajuste a data na ficha se precisar.`)});
-if(EQUIPE&&typeof openCliEq==='function'){const _oe2=openCliEq;openCliEq=function(id){_oe2(id);const c=cliById(id);if(!c)return;const g=dlg.querySelector('.dbody .fgrid');if(!g)return;
+if(EQUIPE&&typeof openCliEq==='function'){CLI_FICHA_EQ.push(function(id){const c=cliById(id);if(!c)return;const g=dlg.querySelector('.dbody .fgrid');if(!g)return;
   const f=(l,v)=>`<div class="fl">${l}<b style="color:var(--fg);font-weight:500">${esc(v||'—')}</b></div>`;
-  g.insertAdjacentHTML('beforeend',f('Certificado digital',c.sem_certificado?'Não tem certificado digital':c.certificado_venc?'vence em '+dBR(c.certificado_venc):'')+f('Programa de SST vence em',c.sst_venc?dBR(c.sst_venc):''))}}
+  g.insertAdjacentHTML('beforeend',f('Certificado digital',c.sem_certificado?'Não tem certificado digital':c.certificado_venc?'vence em '+dBR(c.certificado_venc):'')+f('Programa de SST vence em',c.sst_venc?dBR(c.sst_venc):''))});}
 /* JM Gestão: anuidade do CRC e certificado em junho */
 function jmExtras(){
   if(EQUIPE||cfg().jmExtras)return;const c=clientes().find(ehPropria);if(!c)return;
@@ -4961,8 +4975,8 @@ function filtrosComp(ano){
   return `<label>Comparar com <select data-act="orcBase"><option value="orcado"${S.orcBase==='orcado'?' selected':''}>o orçado de ${ano}</option><option value="anoAnt"${S.orcBase==='anoAnt'?' selected':''}>o realizado de ${ano-1}</option></select></label>
     <label>Grupo <select data-act="orcGrupo"><option value="">Todos</option>${[...gs].filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR')).map(g=>`<option${g===S.orcGrupo?' selected':''}>${esc(g)}</option>`).join('')}</select></label>`;
 }
-{const _vc=vOrcComp;vOrcComp=function(){
-  let h=_vc();const ano=S.ano;
+{ORC_POS.push(function(h0){
+  let h=h0;const ano=S.ano;
   h=h.replace('<label>Meses seguintes pelo',filtrosComp(ano)+'<label>Meses seguintes pelo');
   if(S.orcBase==='anoAnt'){
     const y=ano-1;
@@ -4972,7 +4986,7 @@ function filtrosComp(ano){
   }
   if(S.orcGrupo)h=h.replace('<h2 class="sec">',`<p class="hint" style="margin:0 0 12px">Mostrando só o grupo <b>${esc(S.orcGrupo)}</b>. <button class="linkbtn" data-act="orcGrupoLimpa" style="color:var(--primary)">Ver todos</button></p><h2 class="sec">`);
   return h;
-}}
+});}
 main.addEventListener('change',e=>{const a=e.target.dataset.act;if(a==='orcBase'){S.orcBase=e.target.value;render()}else if(a==='orcGrupo'){S.orcGrupo=e.target.value;render()}});
 main.addEventListener('click',e=>{if(e.target.closest('[data-act="orcGrupoLimpa"]')){S.orcGrupo='';render()}});
 
@@ -5009,8 +5023,8 @@ if(!EQUIPE){
     const alvo=dlg.querySelector('#vincBox')||dlg.querySelector('.dbody .fgrid');if(!alvo)return;
     alvo.insertAdjacentHTML(alvo.id==='vincBox'?'beforebegin':'afterend',blocoSocios(c0||pre?.dados||{}));ligarSocios()});
 }
-if(EQUIPE&&typeof openCliEq==='function'){const _oe3=openCliEq;openCliEq=function(id){_oe3(id);const c=cliById(id);if(!c)return;const L=socios(c);if(!L.length)return;const g=dlg.querySelector('.dbody .fgrid');if(!g)return;
-  g.insertAdjacentHTML('afterend',`<div class="fl" style="margin-top:12px">Sócios<ul class="list" style="font-weight:400">${L.map(s=>`<li><div class="grow"><div class="t">${esc(s.nome)}</div><div class="m">${[s.aniversario?'aniversário '+dBR(s.aniversario).slice(0,5):'',s.telefone||''].filter(Boolean).join(', ')||'sem dados'}</div></div></li>`).join('')}</ul></div>`)}}
+if(EQUIPE&&typeof openCliEq==='function'){CLI_FICHA_EQ.push(function(id){const c=cliById(id);if(!c)return;const L=socios(c);if(!L.length)return;const g=dlg.querySelector('.dbody .fgrid');if(!g)return;
+  g.insertAdjacentHTML('afterend',`<div class="fl" style="margin-top:12px">Sócios<ul class="list" style="font-weight:400">${L.map(s=>`<li><div class="grow"><div class="t">${esc(s.nome)}</div><div class="m">${[s.aniversario?'aniversário '+dBR(s.aniversario).slice(0,5):'',s.telefone||''].filter(Boolean).join(', ')||'sem dados'}</div></div></li>`).join('')}</ul></div>`)});}
 
 /* aniversários: empresa/responsável e cada sócio */
 aniversariantes=function(d){
@@ -5052,9 +5066,9 @@ function semIEcomObrig(){
   const ts=obrTpl().filter(exigeIE);if(!ts.length)return[];
   return clientes().filter(c=>c.status==='Ativo'&&!temIE(c)&&!c.ieOk).map(c=>({c,ts:ts.filter(t=>(t.regimes||[]).includes(c.regime)&&((c.obrig||{})[t.id]??t.padrao))})).filter(x=>x.ts.length);
 }
-{const _sc2=syncCli;syncCli=function(c){_sc2(c);
+{SYNC_CLI.push(function(c){
   if(temIE(c)&&c.semIE){const o={...(c.obrig||{})};for(const t of obrTpl().filter(exigeIE))if(o[t.id]===false)delete o[t.id];c.obrig=o;delete c.semIE}
-  if(temIE(c)&&c.ieOk)delete c.ieOk}}
+  if(temIE(c)&&c.ieOk)delete c.ieOk});}
 function avisoIE(){
   if(EQUIPE)return'';const L=semIEcomObrig();if(!L.length)return'';
   return `<div class="panel" style="margin-bottom:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-color:color-mix(in srgb,var(--warning) 45%,var(--border))"><span class="grow"><b>${L.length} empresa(s) sem inscrição estadual estão com SEDIF ou DAEMS</b><span class="muted" style="display:block;font-size:13px">Só tem SEDIF e DAEMS quem tem inscrição estadual. Confirme antes de tirar essas obrigações.</span></span><button class="btn primary" data-act="revIE">Revisar</button></div>`;
@@ -5611,7 +5625,7 @@ if(!EQUIPE){
   /* o botão "Cobrar todos" (Tarefas do dia e Painel) passa a abrir a tela completa */
   openCobrancaLote=abrirCobranca;
   main.addEventListener('click',e=>{if(e.target.closest('[data-act="cobrancas"]')){e.preventDefault();abrirCobranca()}});
-  {const _vd=vDash;vDash=function(){let h=_vd();return h.replace(/(<h3>Vencidos a receber<\/h3><div class="v[^"]*">[^<]*<\/div><div class="s">)([^<]*)/,'$1$2. <button class="linkbtn" data-act="cobrancas" style="color:var(--primary)">Cobrar</button>')}}
+  {DASH_POS.push(function(h0){let h=h0;return h.replace(/(<h3>Vencidos a receber<\/h3><div class="v[^"]*">[^<]*<\/div><div class="s">)([^<]*)/,'$1$2. <button class="linkbtn" data-act="cobrancas" style="color:var(--primary)">Cobrar</button>')});}
 }
 /* rodapé dos diálogos sempre por cima das tabelas com primeira coluna fixa */
 (()=>{const st=document.createElement('style');st.textContent='dialog .dfoot{z-index:5}';document.head.appendChild(st)})();
@@ -7308,7 +7322,7 @@ if(!EQUIPE){
 .risco:hover{background:color-mix(in srgb,var(--primary) 6%,var(--card))}
 .wtxt{color:var(--warning)}
 @media(max-width:760px){.riscos{grid-template-columns:1fr}}`;document.head.appendChild(st)})();
-  const _d=vDash;vDash=function(){const h=_d();return h.replace('<section class="kpis k6">',faixaRiscos()+'<section class="kpis k6">')};
+  DASH_POS.push(function(h0){const h=h0;return h.replace('<section class="kpis k6">',faixaRiscos()+'<section class="kpis k6">')});
   main.addEventListener('click',e=>{const b=e.target.closest('[data-act="rkIr"]');if(!b)return;e.preventDefault();
     if(b.dataset.alvo==='inad'){S.tab='clientes';S.cView='inad'}else S.tab='hoje';savePrefs();render();window.scrollTo(0,0)});
 }
