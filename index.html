@@ -6618,18 +6618,18 @@ function robVConf(){
   const nMarc=Object.values(cl).filter(x=>x.pgdas).length;const velho=a&&a.versao&&+a.versao<1.4;
   const chip=x=>x.situacao==='transmitida'?'<span class="chip ok" style="margin:0">transmitida</span>':`<span class="chip ${x.situacao==='não transmitida'?'man':'fora'}" style="margin:0">${esc(x.situacao)}</span>`;
   const tp=tplPgdas();
-  return `${velho||(a&&a.integra===false)?`<div class="panel" style="margin:12px 0;border-color:color-mix(in srgb,var(--warning) 50%,var(--border))"><h3>${velho?'Atualize o agente do PC (versão 1.4)':'Falta configurar o Integra Contador no PC'}</h3><p class="hint" style="margin:0">${velho?'Esta consulta precisa do agente 1.4. Os arquivos novos já foram colocados na pasta dos robôs; ele passa a usar na próxima rodada.':'No computador do escritório, abra "9 - Configurar Integra Contador".'}</p></div>`:''}
+  return `${velho||(a&&a.integra===false)?`<div class="panel" style="margin:12px 0;border-color:color-mix(in srgb,var(--warning) 50%,var(--border))"><h3>${velho?'Atualize o agente do PC (versão 1.4)':'Falta configurar o Integra Contador no PC'}</h3><p class="hint" style="margin:0">${velho?'Esta consulta precisa do agente 1.4 (arquivos agente_portal.py e integra_contador.py na pasta dos robôs). Assim que eles estiverem lá, o PC passa a usar na rodada seguinte.':'No computador do escritório, abra "9 - Configurar Integra Contador".'}</p></div>`:''}
   <div class="cols eq" style="margin-top:12px"><div class="panel"><h3>Consultar agora</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
       <label style="display:flex;gap:6px;align-items:center">Competência <input type="text" id="robConfRef" value="${esc(ref)}" style="width:90px" inputmode="numeric" aria-label="Competência mm/aaaa"></label>
       <button class="btn primary" data-act="robConfRodar">Consultar</button><button class="btn" data-act="robConfRodar" data-forcar="1" title="Consulta de novo também quem já está confirmado">Consultar todos de novo</button></div>
-    <p class="hint" style="margin:0">Cada consulta custa cerca de R$ 0,24 no Serpro. Quem já está transmitido e com o DAS pago não é consultado de novo.</p></div>
-  <div class="panel"><h3>Consulta automática</h3><p class="hint">Nos dias escolhidos o PC consulta a competência anterior. Do dia 21 em diante, também confere se o DAS foi pago.</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap"><label class="fl">Dias do mês<input type="text" data-rcfg="confDias" value="${esc((C.confDias||[10,16,20,25]).join(', '))}" style="width:130px"></label>
+    <p class="hint" style="margin:0">Cada consulta custa cerca de R$ 0,24 no Serpro. Quem já está transmitido não é consultado de novo.</p></div>
+  <div class="panel"><h3>Consulta automática</h3><p class="hint">Nos dias escolhidos o PC consulta a competência anterior, só de quem ainda não aparece como transmitido.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><label class="fl">Dias do mês<input type="text" data-rcfg="confDias" value="${esc((C.confDias||[12,17,21]).join(', '))}" style="width:130px"></label>
     <label class="fl">Hora<input type="time" data-rcfg="confHora" value="${esc(C.confHora||'17:00')}"></label></div>
     ${a?.proximo?.conf&&nMarc?`<p class="hint" style="margin:8px 0 0">Próxima consulta: ${esc(a.proximo.conf)}</p>`:''}</div></div>
   <div class="bar-tools" style="margin-top:4px"><label>Competência <select data-act="robConfSel">${[...new Set([...refs,ref])].sort((x,y)=>refIso(y).localeCompare(refIso(x))).map(r=>`<option${r===ref?' selected':''}>${r}</option>`).join('')}</select></label></div>
-  ${d?`<div class="sumline"><span><b>${n('transmitida')}</b> transmitida(s)</span><span><b>${n('não transmitida')}</b> não transmitida(s)</span>${n('sem acesso')?`<span><b>${n('sem acesso')}</b> sem procuração</span>`:''}${abertos?`<span class="neg"><b>${abertos}</b> com DAS em aberto</span>`:''}<span>Atualizado ${dtHora(d.atualizado)}</span></div>
+  ${d?`<div class="sumline"><span><b>${n('transmitida')}</b> transmitida(s)</span><span><b>${n('não transmitida')}</b> não transmitida(s)</span>${n('sem acesso')?`<span><b>${n('sem acesso')}</b> sem procuração</span>`:''}<span>Atualizado ${dtHora(d.atualizado)}</span></div>
   <div class="tscroll"><table class="cards"><thead><tr><th class="l">Cliente</th><th class="l">Situação</th><th class="l">Declaração</th><th class="l">DAS</th><th class="l">No sistema</th></tr></thead><tbody>
   ${itens.map(x=>{const k=tp&&x.clienteId?x.clienteId+'|'+tp.id+'|'+refIso(ref):'';const o=k?oDaChave(k):null;const f=o?feito(+o.venc.slice(0,4),k):null;
     return `<tr><td><span class="lname">${esc(x.nome||x.cnpj)}</span><div class="muted" style="font-size:12px">${esc(fmtDoc(x.cnpj))}</div></td>
@@ -6676,12 +6676,6 @@ function confReceitaAplicar(){
   if(nomes.length){S._acao=`Conferência pela Receita: ${nomes.length} PGDAS-D`;ys.forEach(y=>salvar('obrigacoes',y));render();toast(`${nomes.length} PGDAS-D confirmado(s) pela Receita e conferido(s)`)}
 }
 setInterval(()=>{try{confReceitaAplicar()}catch(e){console.error(e)}},30000);setTimeout(()=>{try{confReceitaAplicar()}catch(e){console.error(e)}},6000);
-/* Pendências: DAS do Simples vencido sem pagamento, segundo a Receita */
-{const _p=pendencias;pendencias=function(){const P=_p();try{const tp=tplPgdas();const it=[];
-  for(const k of Object.keys(S.rob).filter(k=>/^conf_\d{4}-\d{2}$/.test(k))){for(const x of S.rob[k].itens||[]){if(x.sist!=='pgdas'||x.situacao!=='transmitida'||x.dasPago!==false)continue;
-    const o=tp&&x.clienteId?oDaChave(x.clienteId+'|'+tp.id+'|'+k.slice(5)):null;if(o&&o.venc>=todayISO)continue;
-    it.push({t:`${x.nome}, DAS do Simples ${isoRef(k.slice(5))}`,m:`A Receita não mostrava pagamento na consulta de ${dtHora(x.em)}${o?`; venceu em ${dBR(o.venc)}`:''}. Avise o cliente para não pagar multa maior`,b:x.clienteId?`<button class="btn small" data-act="pCli" data-id="${esc(x.clienteId)}">Abrir ficha</button>`:''})}}
-  if(it.length)P.unshift({sec:'DAS do Simples vencido sem pagamento (Receita)',itens:it})}catch(e){console.error(e)}return P}}
 setTimeout(()=>{try{robEscutar()}catch(e){}},3000);
 }
 
