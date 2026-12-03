@@ -7041,31 +7041,61 @@ function vHoje2Base(){
   const filtro=typeof barraFiltroHoje==='function'?barraFiltroHoje().replace('<div class="bar-tools noprint" style="margin:0 0 12px">',`<div class="bar-tools noprint" style="margin:0 0 12px"><div class="subtabs" role="group" aria-label="Ver por"><button data-act="hModo" data-v="prazo" aria-pressed="${modo==='prazo'}">Por prazo</button><button data-act="hModo" data-v="cliente" aria-pressed="${modo==='cliente'}">Por cliente</button></div>`):'';
   const aniv=typeof blocoAniv==='function'?blocoAniv(todayISO):'',renov=typeof blocoRenov==='function'?blocoRenov(todayISO):'',lemb=!EQUIPE&&typeof blocoLembretes==='function'?blocoLembretes():'';
   const sync=EQUIPE&&typeof avisoSync==='function'?avisoSync():'';
-  const corpo=modo==='cliente'?visaoCliente(X)+blocoRotinas(X):
-    blocoFoco(X)+lemb+aniv+renov+quadroTarefas(X).replace('<div class="panel tk-sec">','<div class="panel tk-sec" id="h-quadro">')+
-    `<div class="${EQUIPE?'':'cols'}"><div class="panel tk-sec" id="h-prox"><h3>Próximos 7 dias <small>${X.nProx}</small></h3>${proxHtml||'<p class="hint">Nada previsto para os próximos 7 dias.</p>'}</div>${cobHtml}</div>`+
-    blocoRotinas(X)+
-    (X.tRecentes.length&&!quadroTar()?`<div class="panel tk-sec"><h3>Concluídas nos últimos 7 dias <small>${X.tRecentes.length}</small></h3><ul class="list">${X.tRecentes.slice(0,S.recAll?999:10).map(itemTarefa).join('')}</ul>${X.tRecentes.length>10?`<p class="hint"><button class="linkbtn" data-act="recAll" style="color:var(--primary)">${S.recAll?'Mostrar menos':`Ver todas as ${X.tRecentes.length}`}</button></p>`:''}</div>`:'')+
-    (typeof alertasTemporada==='function'?alertasTemporada():'');
-  return ph('Tarefas do dia',dLong(todayISO).replace(/^./,x=>x.toUpperCase()),`${navDia(todayISO)}<button class="btn" data-act="goObrig">${ic('obrig')}Calendário de obrigações</button>${PODE_TAR?`<button class="btn primary" data-act="tarNova">${ic('plus')}Nova tarefa</button>`:''}`)+sync+avisosSistema()+`
-  <section class="kpis h-kpis">
-    ${kpiLink(stat('Atrasadas',String(X.nAtr),X.nAtr?'com prazo legal ou tarefa vencida':'nada em atraso','alert',X.nAtr?'d':'a',X.nAtr?'neg':''),'atr')}
-    ${kpiLink(stat('Para hoje',String(X.nHoje),EQUIPE?'obrigações e tarefas':'obrigações, tarefas e contas','hoje','p'),'hoje')}
-    ${kpiLink(stat('Próximos 7 dias',String(X.nProx),`até ${dBR(addDays(todayISO,7))}`,'target','i'),'prox')}
-    ${EQUIPE?kpiLink(stat('Rotinas internas',String(X.nRot),'pendentes, sem multa','obrig','i'),'rot'):kpiLink(stat('A cobrar',brl(cobTot),`${nCob} cliente(s) com valor vencido`,'dollar','w'),'cob')}
-    ${kpiLink(stat('Concluídas hoje',String(nConc),'tarefas e obrigações','check','a'),'concl')}
-  </section>
-  ${!EQUIPE&&X.nRot?`<p class="hint" style="margin:-4px 0 12px">Mais ${X.nRot} rotina(s) interna(s) pendente(s), sem multa, <button class="linkbtn" data-act="hIr" data-alvo="rot" style="color:var(--primary)">no fim da página</button>.</p>`:''}
-  ${filtro}
-  ${PODE_TAR?`<form class="panel tk-add noprint" data-act="tarRapida">
-    <input type="text" name="titulo" placeholder="Nova tarefa, por exemplo: pedir extrato da Keila" aria-label="Nova tarefa" required>
-    <input type="date" name="data" value="${todayISO}" aria-label="Data">
-    <input type="text" name="cli" list="dlTarCli" placeholder="Cliente (opcional)" aria-label="Cliente"><datalist id="dlTarCli">${cliOpts}</datalist>
-    <button class="btn primary" type="submit">${ic('plus')}Adicionar</button>
-  </form>`:''}
-  ${corpo}`;
+  /* abas: Agora (atrasadas e hoje), Próximos 7 dias, Tarefas, Cobranças, Rotinas */
+  const nTar=tarefas().filter(t=>!t.feito_em).length;
+  const ABAS=[['agora','Agora',X.nAtr+X.nHoje],['prox','Próximos',X.nProx],['tar','Tarefas',nTar],...(EQUIPE?[]:[['cob','Cobranças',nCob]]),['rot','Rotinas',X.nRot]];
+  let aba=S.hAba||'agora';if(!ABAS.some(x=>x[0]===aba))aba='agora';
+  const recentes=X.tRecentes.length&&!quadroTar()?`<div class="panel tk-sec"><h3>Concluídas nos últimos 7 dias <small>${X.tRecentes.length}</small></h3><ul class="list">${X.tRecentes.slice(0,S.recAll?999:10).map(itemTarefa).join('')}</ul>${X.tRecentes.length>10?`<p class="hint"><button class="linkbtn" data-act="recAll" style="color:var(--primary)">${S.recAll?'Mostrar menos':`Ver todas as ${X.tRecentes.length}`}</button></p>`:''}</div>`:'';
+  const corpo=aba==='agora'?(modo==='cliente'?visaoCliente(X):blocoFoco(X)+aniv)
+    :aba==='prox'?`<div class="panel tk-sec" id="h-prox"><h3>Próximos 7 dias <small>${X.nProx}</small></h3>${proxHtml||'<p class="hint">Nada previsto para os próximos 7 dias.</p>'}</div>`
+    :aba==='tar'?quadroTarefas(X).replace('<div class="panel tk-sec">','<div class="panel tk-sec" id="h-quadro">')+(quadroTar()?'':(()=>{const ab=tarefas().filter(t=>!t.feito_em).sort((a,b)=>String(a.data||'9').localeCompare(String(b.data||'9'))||String(a.titulo).localeCompare(String(b.titulo),'pt-BR'));
+        const g=(tit,l,neg)=>l.length?`<h4${neg?' class="neg"':''}>${tit} (${l.length})</h4><ul class="list">${l.map(itemTarefa).join('')}</ul>`:'';
+        const d7=addDays(todayISO,7);
+        return `<div class="panel tk-sec" id="h-lista"><h3>Tarefas em aberto <small>${ab.length}</small></h3>${g('Atrasadas',ab.filter(t=>t.data&&t.data<todayISO),1)+g('Hoje',ab.filter(t=>t.data===todayISO))+g('Próximos 7 dias',ab.filter(t=>t.data>todayISO&&t.data<=d7))+g('Depois',ab.filter(t=>t.data>d7))+g('Sem data',ab.filter(t=>!t.data))||'<p class="hint">Nenhuma tarefa em aberto.</p>'}</div>`})())+recentes
+    :aba==='cob'?cobHtml+lemb
+    :(blocoRotinas(X)||'<div class="panel"><p class="hint" style="margin:0">Nenhuma rotina interna pendente.</p></div>')+renov+(typeof alertasTemporada==='function'?alertasTemporada():'');
+  const nConf=typeof aConferir==='function'?aConferir().length:0;
+  const ch=(alvo,txt,cls)=>`<button type="button" class="hchip${cls?' '+cls:''}" data-act="hIr" data-alvo="${alvo}">${txt}</button>`;
+  const resumo=`<div class="h-resumo" aria-label="Resumo do dia">
+    ${ch('atr',`<b>${X.nAtr}</b> atrasada${X.nAtr===1?'':'s'}`,X.nAtr?'neg':'')}
+    ${ch('hoje',`<b>${X.nHoje}</b> para hoje`)}
+    ${ch('prox',`<b>${X.nProx}</b> em 7 dias`)}
+    ${ch('conf',`<b>${nConf}</b> a conferir`,nConf?'warn':'')}
+    ${EQUIPE?'':ch('cob',`<b>${brl(cobTot)}</b> a cobrar`,cobTot>0?'warn':'')}
+    <button type="button" class="hchip" data-act="verConcl" data-d="${todayISO}"><b>${nConc}</b> concluída${nConc===1?'':'s'} hoje</button>
+  </div>`;
+  const av=avisosSistema().replace(/<ul class="list panel h-avisos"/,'<ul class="list panel h-avisos h-avisos-mini"');
+  const tabs=`<div class="h-abas"><div class="subtabs" role="tablist" aria-label="Seções">${ABAS.map(([v,n,c])=>`<button role="tab" data-act="hAba" data-v="${v}" aria-pressed="${aba===v}" aria-selected="${aba===v}">${n}${c?` <span class="hcnt">${c}</span>`:''}</button>`).join('')}</div>
+    ${aba==='agora'&&filtro?`<details class="hfiltros"${S.hFiltrosAbertos?' open':''}><summary class="btn">Filtros${S.hTpl||S.hBusca||S.hSt==='todas'||modo==='cliente'?' (ativos)':''}</summary>${filtro}</details>`:''}</div>`;
+  return ph('Tarefas do dia',dLong(todayISO).replace(/^./,x=>x.toUpperCase()),`${navDia(todayISO)}<button class="btn" data-act="goObrig">${ic('obrig')}Calendário de obrigações</button>${PODE_TAR?`<button class="btn primary" data-act="tarNova">${ic('plus')}Nova tarefa</button>`:''}`)+sync+resumo+av+tabs+`
+  <div class="h-corpo" data-aba="${aba}">${corpo}</div>`;
 }
 const HOJE_POS=[];
+try{S.hAba=S.hAba||localStorage.getItem('jm-haba')||'agora'}catch(e){S.hAba=S.hAba||'agora'}
+main.addEventListener('click',e=>{const b=e.target.closest('[data-act="hAba"]');if(!b)return;e.preventDefault();e.stopPropagation();S.hAba=b.dataset.v;try{localStorage.setItem('jm-haba',S.hAba)}catch(x){}render()},true);
+main.addEventListener('toggle',e=>{if(e.target.matches&&e.target.matches('details.hfiltros'))S.hFiltrosAbertos=e.target.open},true);
+(()=>{const st=document.createElement('style');st.textContent=`
+.h-resumo{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.hchip{display:inline-flex;gap:6px;align-items:baseline;border:1px solid var(--border);background:var(--card);color:var(--fg);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer;min-height:36px}
+.hchip b{font-size:16px}
+.hchip:hover{border-color:var(--primary)}
+.hchip.neg{border-color:color-mix(in srgb,var(--des) 50%,var(--border));color:var(--des)}
+.hchip.warn{border-color:color-mix(in srgb,var(--warning) 55%,var(--border))}
+.h-avisos-mini{margin:0 0 14px!important;padding:6px 12px!important;display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center}
+.h-avisos-mini .tk-row{border:0!important;padding:2px 0!important;gap:8px;flex:0 1 auto;align-items:center}
+.h-avisos-mini .tk-ic{width:22px;height:22px}.h-avisos-mini .tk-ic svg{width:13px;height:13px}
+.h-avisos-mini .grow{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.h-avisos-mini .t{font-weight:600;font-size:13px}.h-avisos-mini .m{font-size:13px}
+.h-avisos-mini .btn{min-height:30px;padding:3px 10px;font-size:13px}
+.h-abas{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin:0 0 14px}
+.h-abas>.subtabs{flex:0 1 auto}
+.h-abas .hcnt{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:999px;background:color-mix(in srgb,var(--muted-fg) 16%,transparent);font-size:12px;font-weight:600}
+.hfiltros{margin-left:auto}
+.hfiltros>summary{list-style:none;cursor:pointer}.hfiltros>summary::-webkit-details-marker{display:none}
+.hfiltros[open]{flex-basis:100%;margin-left:0}
+.hfiltros[open]>summary{margin-bottom:10px}
+.h-corpo>.panel{margin-bottom:14px}
+@media (max-width:760px){.hchip{font-size:13px;padding:5px 10px;min-height:34px}.h-abas>.subtabs{max-width:100%}.h-avisos-mini .m{display:none}.h-avisos-mini .tk-row{width:100%;justify-content:space-between}}`;document.head.appendChild(st)})();
 function vHoje2(){let h=vHoje2Base();for(const f of HOJE_POS)h=f(h);return h}
 
 main.addEventListener('click',e=>{if(e.target.closest('[data-act="verConcl"]'))return;const b=e.target.closest('[data-act="hIr"],[data-act="hModo"],[data-act="feitoAbrir"]');if(!b)return;e.preventDefault();e.stopPropagation();const a=b.dataset.act;
@@ -7073,9 +7103,9 @@ main.addEventListener('click',e=>{if(e.target.closest('[data-act="verConcl"]'))r
   if(a==='hModo'){S.hModo=b.dataset.v;render();return}
   const al=b.dataset.alvo;
   if(al==='concl'){openConcluidas(todayISO);return}
-  if(al==='rot'){S.hRotOpen=true;if(S.hModo==='cliente')S.hModo='prazo';render()}
-  if(S.hModo==='cliente'&&al!=='rot'){S.hModo='prazo';render()}
-  const id={quadro:'h-quadro',atr:'h-foco',hoje:'h-foco',prox:'h-prox',cob:'h-cob',rot:'h-rot'}[al];const el=id&&document.getElementById(id);
+  const ab={atr:'agora',hoje:'agora',conf:'agora',prox:'prox',cob:'cob',rot:'rot',quadro:'tar'}[al];
+  if(ab){S.hAba=ab;if(al==='rot')S.hRotOpen=true;if(S.hModo==='cliente'&&ab==='agora')S.hModo='prazo';try{localStorage.setItem('jm-haba',ab)}catch(e){}render()}
+  const id={quadro:'h-quadro',atr:'h-foco',hoje:'h-foco',conf:'h-foco',prox:'h-prox',cob:'h-cob',rot:'h-rot'}[al];const el=id&&document.getElementById(id);
   if(el){el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1200)}});
 main.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.kpi-link')){e.preventDefault();e.target.click()}});
 main.addEventListener('toggle',e=>{const d=e.target;if(d.matches&&d.matches('.h-rot'))S.hRotOpen=d.open},true);
@@ -7172,13 +7202,10 @@ function blocoConferir(L){
     <ul class="list">${[...g.entries()].map(([n,l])=>`<li><div class="grow"><div class="t">${esc(n)} <span class="muted">${l.length} cliente${l.length>1?'s':''}</span></div><div class="m">${l.slice(0,6).map(x=>esc(x.o.c.nome)).join(', ')}${l.length>6?` e mais ${l.length-6}`:''}</div></div><button class="btn small" data-act="obgConfGrupo" data-keys="${esc(l.map(x=>x.y+'§'+x.k).join('¦'))}">Conferir ${l.length}</button></li>`).join('')}</ul>`;
 }
 {HOJE_POS.push(function(h0){let h=h0;const AC=aConferir(),n=AC.length;
-  h=h.replace(/<div class="kpi kpi-link" role="button" tabindex="0" data-act="hIr" data-alvo="concl">[\s\S]*?<\/section>/,m=>{
-    const nConc=(m.match(/<div class="v[^"]*">(\d+)<\/div>/)||[])[1]||'0';
-    return kpiLink(stat('A conferir',String(n),`obrigações feitas, falta a 2ª checagem. <button class="linkbtn" data-act="verConcl" data-d="${todayISO}" style="color:var(--primary)">${nConc} concluída(s) hoje</button>`,'check',n?'w':'a'),'conf')+'\n  </section>'});
   const b=blocoConferir(AC);
   if(b){h=h.replace(/(<div class="panel tk-sec h-foco" id="h-foco"><h3>Foco de hoje <small>)(\d+)(<\/small><\/h3>)/,(m,a,c,z)=>a+(+c+n)+z+b);h=h.replace('<div class="h-ok">','<div class="h-ok" hidden>')}
   return h});}
-main.addEventListener('click',e=>{if(e.target.closest('[data-act="verConcl"]'))return;const b=e.target.closest('[data-act="hIr"][data-alvo="conf"]');if(!b)return;e.stopPropagation();const el=document.getElementById('h-foco');if(S.hModo==='cliente'){S.hModo='prazo';render()}(document.getElementById('h-foco')||el)?.scrollIntoView({behavior:'smooth',block:'start'})},true);
+main.addEventListener('click',e=>{if(e.target.closest('[data-act="verConcl"]'))return;const b=e.target.closest('[data-act="hIr"][data-alvo="conf"]');if(!b)return;e.stopPropagation();S.hAba='agora';if(S.hModo==='cliente')S.hModo='prazo';render();document.getElementById('h-foco')?.scrollIntoView({behavior:'smooth',block:'start'})},true);
 
 
 /* ================= FASE 1 (dez/2026): checagens de honorários, inadimplência, reserva mínima, painel de riscos =================
@@ -7422,7 +7449,7 @@ S.fAberto=S.fAberto||false;
 function recolherFiltros(){
   if(innerWidth>760)return;
   main.querySelectorAll('.bar-tools').forEach(bar=>{
-    if(bar.querySelector('.ftog'))return;
+    if(bar.querySelector('.ftog')||bar.closest('.hfiltros'))return;
     const itens=[...bar.children].filter(el=>el.matches('select,input:not([type=checkbox]):not([type=radio]),label:has(> select)'));
     if(itens.length<2)return;
     const ativo=el=>{const c=el.matches('label')?el.querySelector('select'):el;if(!c)return false;if(c.tagName==='SELECT')return c.selectedIndex>0;return !!String(c.value||'').trim()};
