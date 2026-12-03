@@ -716,10 +716,19 @@ function buildNav(){
   document.getElementById('nav').innerHTML=PAGES.map(([k,n])=>`<button class="nav" data-tab="${k}">${ic(k)}<span>${n}</span></button>`).join('');
   document.querySelectorAll('.nav[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;savePrefs();document.querySelector('.app').classList.remove('open');render();window.scrollTo(0,0)});
 }
-function render(){
+/* desenho da tela: RENDER_ANTES roda do último registrado para o primeiro (um deles pode devolver false e interromper o desenho),
+   depois a tela, depois RENDER_DEPOIS na ordem de registro. Substitui as camadas render=function(){...} de antes. */
+const RENDER_ANTES=[],RENDER_DEPOIS=[];
+function renderBase(){
   document.getElementById('crumbT').textContent=TITLES[S.tab];
   document.querySelectorAll('.nav[data-tab]').forEach(b=>{if(b.dataset.tab===S.tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
   main.innerHTML=VIEWS[S.tab]();
+}
+function render(){
+  let ok=true;
+  for(let i=RENDER_ANTES.length-1;i>=0;i--){if(RENDER_ANTES[i]()===false){ok=false;break}}
+  if(ok)renderBase();
+  for(const f of RENDER_DEPOIS)f();
 }
 function ph(title,sub,acts=''){return `<div class="ph"><div><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="acts">${acts}</div></div>`}
 function yearSel(){const ys=new Set(anos());ys.add(S.ano);ys.add(Math.max(...ys)+1);return `<select data-act="ano" aria-label="Ano">${[...ys].sort().map(y=>`<option${y===S.ano?' selected':''}>${y}</option>`).join('')}</select>`}
@@ -997,7 +1006,7 @@ function statsCliente(c,ano){
   }
   return{r,p,aberto,prox,ano:sum(r)};
 }
-function vClientes(){
+function vClientesBase(){
   if(S.cView==='conc')return vConc();
   const ano=S.ano;
   let cs=clientes();
@@ -1024,7 +1033,10 @@ function vClientes(){
     <td class="${s.aberto>0?'neg':'muted'}" data-l="Em aberto">${s.aberto>0?brl2(s.aberto):'—'}</td><td class="muted" data-l="Próximo venc.">${s.prox?dBR(s.prox):'—'}</td></tr>`}).join('')}
   </tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nenhum cliente encontrado</h2><p>Ajuste os filtros ou cadastre um novo cliente.</p></div>`}`;
 }
-function openCli(id,pre){
+/* Clientes: abas extras (CLI_ABAS: {v, nome, fn}) e acabamentos da Carteira/Conciliação (CLI_POS: html -> html, na ordem de registro) */
+const CLI_ABAS=[],CLI_POS=[];
+function vClientes(){const a=CLI_ABAS.find(x=>x.v===S.cView);if(a)return a.fn();let h=vClientesBase();for(const f of CLI_POS)h=f(h);return h}
+function openCliBase(id,pre){
   const c0=id?cliById(id):null;
   const D=c0?JSON.parse(JSON.stringify(c0)):{id:uid('c'),nome:'',tipo_cliente:'PJ',regime:'MEI',honorario_mensal:'',status:'Ativo',servicos:[],aliases:[],...(pre?.dados||{})};
   const ano=S.ano;const s=c0?statsCliente(c0,ano):null;
@@ -1073,6 +1085,9 @@ function openCli(id,pre){
   };
   dlg.showModal();
 }
+/* ficha do cliente: cada módulo acrescenta seus blocos depois de a ficha abrir (CLI_FICHA, na ordem de registro) */
+const CLI_FICHA=[];
+function openCli(id,pre){openCliBase(id,pre);for(const f of CLI_FICHA)f(id,pre)}
 
 /* ================= ORÇAMENTO: comparativo ================= */
 function orcHdr(){return ph('Orçamento',`Orçado x realizado de ${S.ano}`,yearSel())}
@@ -2656,7 +2671,7 @@ function gerarHonDialog(){
 }
 
 /* ================= CONCILIAÇÃO DE CLIENTES ================= */
-function cliTabs(){const n=semCliente(true).length+duplicados().length+honDiverg().length;return `<div class="bar-tools"><div class="subtabs" role="group" aria-label="Visão"><button data-act="cView" data-v="lista" aria-pressed="${!['conc','ajuste','rent'].includes(S.cView)}">Carteira</button><button data-act="cView" data-v="conc" aria-pressed="${S.cView==='conc'}">Conciliação${n?` <span class="chip fora" style="margin-left:4px">${n}</span>`:''}</button></div></div>`}
+function cliTabs(){const n=semCliente(true).length+duplicados().length+honDiverg().length;return `<div class="bar-tools"><div class="subtabs" role="group" aria-label="Visão"><button data-act="cView" data-v="lista" aria-pressed="${!['conc',...CLI_ABAS.map(a=>a.v)].includes(S.cView)}">Carteira</button><button data-act="cView" data-v="conc" aria-pressed="${S.cView==='conc'}">Conciliação${n?` <span class="chip fora" style="margin-left:4px">${n}</span>`:''}</button>${CLI_ABAS.map(a=>`<button data-act="cView" data-v="${a.v}" aria-pressed="${S.cView===a.v}">${a.nome}</button>`).join('')}</div></div>`}
 function semCliente(soHon){
   const ign=new Set(cfg().naoCliente||[]),acc=new Map();
   for(const m of allMovs()){
@@ -3401,8 +3416,7 @@ function syncCli(c){if(!c.historico||!c.historico.length)return;const e=cliEm(c,
   if(e.status==='Inativo'){if(!c.data_inativacao||c.data_inativacao.slice(0,7)<e.desde)c.data_inativacao=e.desde+'-01'}else delete c.data_inativacao}
 /* clientes que podem ter atividade em algum mês (ativos hoje ou com histórico) */
 const cliComHist=()=>clientes().filter(c=>c.status==='Ativo'||(c.historico&&c.historico.length));
-const _renderBase=render;
-render=function(){clientes().forEach(syncCli);_renderBase()};
+RENDER_ANTES.push(()=>{clientes().forEach(syncCli)});
 const mesAno=ym=>MESES[+ym.slice(5,7)-1]+'/'+ym.slice(0,4);
 function regTxt(c,ym=curYM){const e=cliEm(c,ym);const t=[e.natureza&&e.natureza!==e.regime?e.natureza:null,e.regime,brl2(e.honorario)+(e.treze?' + 13º':' sem 13º')].filter(Boolean).join(', ');
   return e.status==='Inativo'?`Inativo${e.desde&&e.desde>'2001'?' desde '+mesAno(e.desde):''} (era ${t})`:t}
@@ -3566,50 +3580,8 @@ function dadosHoje(){
   let obgFeitasHoje=0;for(const doc of Object.values(S.obg||{}))for(const f of Object.values(doc.feitos||{}))if(f&&f.em===todayISO)obgFeitasHoje++;
   return{obAtr,obHoje,obProx,tAtr,tHoje,tProx,tFeitas,tRecentes,pagar,pagarProx,cobrar,obgFeitasHoje,bk:backupInfo()};
 }
-function vHoje(){
-  const D=dadosHoje();
-  const nHoje=D.obHoje.filter(o=>obgStatus(o)!=='feito').length+D.tHoje.length+D.pagar.filter(m=>m.data===todayISO).length;
-  const nAtr=D.obAtr.length+D.tAtr.length+D.pagar.filter(m=>m.data<todayISO).length;
-  const nProx=D.obProx.filter(o=>obgStatus(o)!=='feito').length+D.tProx.length+D.pagarProx.length;
-  const sys=[];
-  const ub=ultimaBaixa(),dub=ub?Math.round((new Date(todayISO)-new Date(ub))/864e5):null;
-  if(ub&&dub>10)sys.push(`<li class="tk-row"><span class="tk-ic late">${ic('upload')}</span><div class="grow"><div class="t">Atualizar movimentações</div><div class="m">o último pagamento ou recebimento registrado é de ${dBR(ub)}, há ${dub} dias. Dê baixa nos pagamentos e recebimentos ou importe o extrato do banco; até lá, contas e cobranças abaixo podem já estar quitadas</div></div><button class="btn small primary" data-act="ofxImport">Importar extrato</button></li>`);
-  if(D.bk.atrasado&&!EQUIPE)sys.push(`<li class="tk-row"><span class="tk-ic late">${ic('download')}</span><div class="grow"><div class="t">Fazer backup do sistema</div><div class="m">${D.bk.u?`último em ${dBR(D.bk.u)}, há ${D.bk.d} dias`:'nenhum backup baixado ainda'}</div></div><button class="btn small primary" data-act="backup">Baixar backup</button></li>`);
-  const cliSemTel=clientes().filter(c=>!ehPropria(c)&&c.status==='Ativo'&&!c.telefone).length;
-  const atrHtml=[...grupoObrig(D.obAtr).map(blocoObrig),D.tAtr.length&&!quadroTar()?`<ul class="list">${D.tAtr.map(itemTarefa).join('')}</ul>`:'',blocoMovs('pag-atr','Contas a pagar em atraso',D.pagar.filter(m=>m.data<todayISO))].join('');
-  const hojeHtml=[sys.length?`<ul class="list">${sys.join('')}</ul>`:'',...grupoObrig(D.obHoje).map(blocoObrig),D.tHoje.length&&!quadroTar()?`<ul class="list">${D.tHoje.map(itemTarefa).join('')}</ul>`:'',blocoMovs('pag-hoje','Contas a pagar hoje',D.pagar.filter(m=>m.data===todayISO))].join('');
-  const proxHtml=[...grupoObrig(D.obProx).map(blocoObrig),D.tProx.length&&!quadroTar()?`<ul class="list">${D.tProx.map(itemTarefa).join('')}</ul>`:'',blocoMovs('pag-prox','Contas a pagar',D.pagarProx)].join('');
-  const cobr=D.cobrar,cobTot=cobr.reduce((a,m)=>a+(+m.valor||0),0);
-  const cobPorCli=new Map();for(const m of cobr){const k=clienteDe(m)||'d:'+m.descricao;const x=cobPorCli.get(k)||{c:cliById(clienteDe(m)),nome:m.descricao,movs:[]};x.movs.push(m);cobPorCli.set(k,x)}
-  const cliOpts=clientes().filter(c=>c.status==='Ativo').sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(c=>`<option value="${esc(c.nome)}">`).join('');
-  return ph('Tarefas do dia',dLong(todayISO).replace(/^./,x=>x.toUpperCase()),`<button class="btn" data-act="goObrig">${ic('obrig')}Calendário de obrigações</button>${PODE_TAR?`<button class="btn primary" data-act="tarNova">${ic('plus')}Nova tarefa</button>`:linkEquipe()}`)+`
-  <section class="kpis">
-    ${stat('Para hoje',String(nHoje),EQUIPE?'obrigações e tarefas':'obrigações, tarefas e contas','hoje','p')}
-    ${stat('Atrasadas',String(nAtr),nAtr?'resolver primeiro':'nada em atraso','alert',nAtr?'d':'a',nAtr?'neg':'')}
-    ${stat('Próximos 7 dias',String(nProx),`até ${dBR(addDays(todayISO,7))}`,'target','i')}
-    ${EQUIPE?'':stat('A cobrar',brl(cobTot),`${cobPorCli.size} cliente(s) com valor vencido`,'dollar','w')}
-    ${stat('Concluídas hoje',String(D.tFeitas.length+D.obgFeitasHoje),(D.tFeitas.length+D.obgFeitasHoje)?`tarefas e obrigações. <button class="linkbtn" data-act="verConcl" data-d="${todayISO}" style="color:var(--primary)">Ver quais e ajustar datas</button>`:'tarefas e obrigações','check','a')}
-  </section>
-  ${PODE_TAR?'':`<p class="hint" style="margin:0 0 12px">As tarefas abaixo são uma cópia do JM Gestão Equipe, só para consulta${S.tar.lista&&S.tar.lista.sincronizadoEm?` (atualizada em ${new Date(S.tar.lista.sincronizadoEm).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})})`:''}. Para concluir ou criar tarefas, use o Equipe. As obrigações você pode marcar e excluir aqui ou lá: os dois sistemas se acertam a cada sincronização.</p>`}
-  ${PODE_TAR?`<form class="panel tk-add noprint" data-act="tarRapida">
-    <input type="text" name="titulo" placeholder="Nova tarefa, por exemplo: pedir extrato da Keila" aria-label="Nova tarefa" required>
-    <input type="date" name="data" value="${todayISO}" aria-label="Data">
-    <input type="text" name="cli" list="dlTarCli" placeholder="Cliente (opcional)" aria-label="Cliente"><datalist id="dlTarCli">${cliOpts}</datalist>
-    <button class="btn primary" type="submit">${ic('plus')}Adicionar</button>
-  </form>`:''}
-  ${quadroTarefas(D)}
-  ${nAtr?`<div class="panel tk-sec" style="border-color:color-mix(in srgb,var(--destructive) 40%,var(--border))"><h3>Atrasadas <small>${nAtr}</small></h3>${atrHtml||'<p class="hint">Só tarefas atrasadas: estão na coluna A fazer do quadro, em vermelho.</p>'}</div>`:''}
-  <div class="panel tk-sec"><h3>Hoje <small>${dBR(todayISO)}</small></h3>${hojeHtml||'<p class="hint">Nada previsto para hoje.</p>'}</div>
-  <div class="${EQUIPE?'':'cols'}">
-    <div class="panel tk-sec"><h3>Próximos 7 dias</h3>${proxHtml||'<p class="hint">Nada previsto para os próximos 7 dias.</p>'}</div>
-    ${EQUIPE?'':`<div class="panel tk-sec"><h3>Cobranças vencidas <small>${brl2(cobTot)}</small></h3>
-      ${cobPorCli.size?`<ul class="list">${[...cobPorCli.values()].sort((a,b)=>b.movs.reduce((s,m)=>s+ +m.valor,0)-a.movs.reduce((s,m)=>s+ +m.valor,0)).slice(0,S.cobAll?999:8).map(x=>`<li><div class="grow"><div class="t">${esc(x.c?.nome||x.nome)}</div><div class="m">${x.movs.length} lançamento(s), desde ${dBR(x.movs[0].data)}</div></div><span class="v vr">${brl2(x.movs.reduce((s,m)=>s+ +m.valor,0))}</span>${x.c?waBtn(x.c,x.movs,true):''}</li>`).join('')}</ul>
-      ${cobPorCli.size>8?`<p class="hint" style="margin-top:8px"><button class="linkbtn" data-act="cobAll" style="color:var(--primary)">${S.cobAll?'Mostrar só os 8 maiores':`Ver todos os ${cobPorCli.size} clientes`}</button></p>`:''}
-      ${cliSemTel?`<p class="hint" style="margin-top:8px">${cliSemTel} cliente(s) ativo(s) sem telefone: o ícone do WhatsApp leva ao cadastro.</p>`:''}`:'<p class="hint">Nenhuma cobrança vencida.</p>'}</div>`}
-  </div>
-  ${D.tRecentes.length&&!quadroTar()?`<div class="panel tk-sec"><h3>Concluídas nos últimos 7 dias <small>${D.tRecentes.length}</small></h3><ul class="list">${D.tRecentes.slice(0,S.recAll?999:10).map(itemTarefa).join('')}</ul>${D.tRecentes.length>10?`<p class="hint" style="margin-top:8px"><button class="linkbtn" data-act="recAll" style="color:var(--primary)">${S.recAll?'Mostrar menos':`Ver todas as ${D.tRecentes.length}`}</button></p>`:''}</div>`:''}
-  ${alertasTemporada()}`;
-}
+/* Tarefas do dia: outro dia mostra vDia; hoje mostra vHoje2 (blocos e acabamentos em HOJE_POS) */
+function vHoje(){if(S.hDia&&S.hDia!==todayISO)return vDia(S.hDia);return vHoje2()}
 function openTarefa(id,pre){
   const t0=id?tarefas().find(t=>t.id===id):null;
   const D=t0?{...t0}:{id:uid('t'),titulo:'',data:todayISO,recorrencia:'nenhuma',util:soUteis(),...(pre||{})};if(soUteis())D.util=true;
@@ -3779,16 +3751,14 @@ function buildNavEq(){
   if(nav._h===html)return;nav._h=html;nav.innerHTML=html;
   nav.querySelectorAll('.nav[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;savePrefs();document.querySelector('.app').classList.remove('open');render();window.scrollTo(0,0)});
 }
-const _renderEq=render;
-render=function(){
+RENDER_ANTES.push(()=>{
   if(EQUIPE){
     const ok=menusPermitidos();
-    if(papel()==='carregando'){main.innerHTML='<p class="hint" style="padding:24px">Carregando…</p>';return}
+    if(papel()==='carregando'){main.innerHTML='<p class="hint" style="padding:24px">Carregando…</p>';return false}
     if(!ok.length)S.tab='semacesso';else if(!ok.includes(S.tab))S.tab=ok[0];
     buildNavEq();carregarNomes();
   }
-  _renderEq();
-};
+});
 function vSemAcesso(){
   return ph('Acesso ainda não liberado','')+`<div class="empty"><h2 style="margin:0">Olá${EU.nome?', '+esc(EU.nome.split(' ')[0]):''}!</h2>
   <p>Seu acesso ao JM Gestão Equipe ainda não foi liberado. Avise o José: ele libera os menus para você em "Usuários e acessos". Depois disso, é só recarregar esta página.</p></div>`;
@@ -3951,12 +3921,7 @@ function vDia(d){
   <div class="panel tk-sec"><h3>Tarefas programadas para ${dBR(d)} <small>${prog.length}</small></h3>${prog.length?`<ul class="list">${prog.map(itemTarefa).join('')}</ul>`:'<p class="hint">Nenhuma tarefa programada para este dia.</p>'}</div>
   ${concT.length?`<div class="panel tk-sec"><h3>Outras tarefas concluídas neste dia <small>${concT.length}</small></h3><ul class="list">${concT.map(itemTarefa).join('')}</ul></div>`:''}`;
 }
-{const _vh=vHoje;vHoje=function(){
-  if(S.hDia&&S.hDia!==todayISO)return vDia(S.hDia);
-  let h=_vh();
-  h=h.replace('<button class="btn" data-act="goObrig">',navDia(todayISO)+'<button class="btn" data-act="goObrig">');
-  return h;
-}}
+{/* (camada antiga da Tarefas do dia removida: a tela é a vHoje2) */}
 /* lista das concluídas de um dia, com ajuste da data de conclusão */
 function openConcluidas(d){
   const podeTar=PODE_TAR;
@@ -4094,9 +4059,9 @@ function openSugestoes(){
   if(!dlg.open)dlg.showModal();
 }
 if(!EQUIPE){
-  const _vc=vClientes;vClientes=function(){let h=_vc();const n=sugestoes().length;
+  CLI_POS.push(function(h0){let h=h0;const n=sugestoes().length;
     if(n)h=h.replace('<div class="bar-tools">',`<div class="panel" style="margin-bottom:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-color:color-mix(in srgb,var(--warning) 45%,var(--border))"><span class="grow"><b>${n} atualização(ões) de cadastro para revisar</b><span class="muted" style="display:block;font-size:13px">CNPJs e dados da Receita encontrados para os seus clientes. Confira e dê o OK.</span></span><button class="btn primary" data-act="verSug">Revisar</button></div><div class="bar-tools">`);
-    return h};
+    return h});
   main.addEventListener('click',e=>{if(e.target.closest('[data-act="verSug"]'))openSugestoes()});
 }
 /* ================= CONSULTA PERIÓDICA DOS CNPJs NA RECEITA (BrasilAPI, dados públicos) =================
@@ -4150,8 +4115,8 @@ async function consultarCnpjs(manual){
   finally{cnpjRodando=false;try{render()}catch(e){}}
 }
 if(!EQUIPE){
-  const _vc2=vClientes;vClientes=function(){let h=_vc2();const q=cfg().consultaCnpj;
-    return h.replace('<div class="bar-tools">',`<div class="bar-tools"><button class="btn small" data-act="cnpjAgora" title="${q&&q.em?'Última consulta: '+new Date(q.em).toLocaleDateString('pt-BR'):'Nenhuma consulta ainda'}">${cnpjRodando?'Conferindo CNPJs…':'Conferir CNPJs na Receita'}</button>`)};
+  CLI_POS.push(function(h0){let h=h0;const q=cfg().consultaCnpj;
+    return h.replace('<div class="bar-tools">',`<div class="bar-tools"><button class="btn small" data-act="cnpjAgora" title="${q&&q.em?'Última consulta: '+new Date(q.em).toLocaleDateString('pt-BR'):'Nenhuma consulta ainda'}">${cnpjRodando?'Conferindo CNPJs…':'Conferir CNPJs na Receita'}</button>`)});
   main.addEventListener('click',e=>{if(e.target.closest('[data-act="cnpjAgora"]')){if(cnpjRodando){toast('A consulta já está rodando.');return}consultarCnpjs(true);setTimeout(()=>{try{render()}catch(e){}},50)}});
   // automática: 1 minuto depois de abrir, se a última foi há 15 dias ou mais
   const tAuto=setInterval(()=>{if(typeof finOk!=='function'||!finOk())return;clearInterval(tAuto);
@@ -4272,16 +4237,13 @@ function avisoSync(){
   return `<div class="panel" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;border-color:color-mix(in srgb,var(--warning) 45%,var(--border))"><span class="tk-ic late" style="color:var(--warning)">${ic('alert')}</span><span class="grow"><b>Clientes desatualizados</b><span class="muted" style="display:block;font-size:13px">${s?`A última atualização vinda do sistema principal foi em ${new Date(s).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}.`:'Os clientes ainda não foram sincronizados.'} Mudanças recentes de cadastro e regime podem não aparecer. Avise um administrador.</span></span></div>`;
 }
 if(EQUIPE){
-  {const _vh=vHoje;vHoje=function(){const h=_vh(),a=avisoSync();if(!a)return h;const i=h.indexOf('<section class="kpis">');return i<0?a+h:h.slice(0,i)+a+h.slice(i)}}
+  {/* (camada antiga da Tarefas do dia removida: a tela é a vHoje2) */}
   {const _vc=vClientesEq;vClientesEq=function(){const h=_vc(),a=avisoSync();if(!a)return h;const i=h.indexOf('<div class="bar-tools">');return i<0?a+h:h.slice(0,i)+a+h.slice(i)}}
 }
 
 /* --- principal: encaixa NFS-e e cobrança em lote nas telas --- */
 if(!EQUIPE){
-  {const _vh=vHoje;vHoje=function(){let h=_vh();if(S.hDia&&S.hDia!==todayISO)return h;const nf=avisoNF();
-    if(nf){const k='<div class="panel tk-sec"><h3>Hoje';const i=h.indexOf(k);if(i>=0){const j=h.indexOf('</h3>',i)+5;h=h.slice(0,j)+`<ul class="list">${nf}</ul>`+h.slice(j)}}
-    h=h.replace('<h3>Cobranças vencidas <small>','<h3>Cobranças vencidas <button class="btn small" data-act="cobLote" style="margin-left:auto">'+ic('wa')+'Cobrar todos</button><small>');
-    return h}}
+  {/* (camada antiga da Tarefas do dia removida: a tela é a vHoje2) */}
   {const _vd=vDash;vDash=function(){let h=_vd();h=h.replace('<div class="panel"><h3>Vencidos <small>','<div class="panel"><h3>Vencidos <button class="btn small" data-act="cobLote">'+ic('wa')+'Cobrar todos</button><small>');const nf=nfPendentes();
     if(nf.length)h=h.replace('<div class="panel" style="margin-bottom:16px"><h3>Tarefas do dia','<div class="panel" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="grow"><b>NFS-e por emitir</b><span class="muted" style="display:block;font-size:13px">'+nf.map(x=>`${mesAno(x.ym)}: ${x.n} serviço(s), ${brl2(x.tot)}`).join('; ')+'</span></span><button class="btn small primary" data-act="goFatNF" data-ym="'+nf[0].ym+'">Abrir faturamento</button></div><div class="panel" style="margin-bottom:16px"><h3>Tarefas do dia');
     return h}}
@@ -4302,7 +4264,7 @@ function aplicarColunasCel(){
     bt.hidden=!cel;bt.innerHTML=`<button class="linkbtn" data-act="allCols" style="color:var(--primary);font-size:13px;margin:0 0 6px">${S.allCols?'Ver só as colunas principais':'Ver todas as colunas'}</button>`;
   });
 }
-{const _r=render;render=function(){_r();try{aplicarColunasCel()}catch(e){}}}
+{RENDER_DEPOIS.push(()=>{try{aplicarColunasCel()}catch(e){}});}
 main.addEventListener('click',e=>{if(e.target.closest('[data-act="allCols"]')){S.allCols=!S.allCols;aplicarColunasCel()}});
 window.addEventListener('resize',()=>{clearTimeout(window._mc);window._mc=setTimeout(()=>{try{aplicarColunasCel()}catch(e){}},200)});
 
@@ -4465,8 +4427,7 @@ function blocoPer(D){
     <span class="muted" style="font-weight:400;font-size:12px" data-hhint>${p==='mensal'?'O valor mensal fica em "Mudar regime ou honorário".':p==='avulso'?'Sem cobrança automática: lance cada serviço quando fizer.':p==='permuta'?'Não gera honorários nem aparece como cobrança pendente, divergência ou cliente sem honorário.':`Exemplo: anual de R$ 2.400 em 4 parcelas a partir de março gera cobranças em março, abril, maio e junho. O "Gerar honorários" cria só as parcelas do mês.`}</span></div>`;
 }
 if(!EQUIPE){
-  const _oc=openCli;openCli=function(id,pre){
-    _oc(id,pre);
+  CLI_FICHA.push(function(id,pre){
     const c0=id?cliById(id):null;const g=dlg.querySelector('.dbody .fgrid');if(!g)return;
     g.insertAdjacentHTML('afterend',blocoPer(c0||pre?.dados||{})+(c0?blocoVinc(c0):''));
     const tog=()=>{const v=dlg.querySelector('[data-hp]').value;dlg.querySelectorAll('[data-hshow]').forEach(x=>x.hidden=v==='mensal'||semCob(v));dlg.querySelectorAll('[data-hperm]').forEach(x=>x.hidden=v!=='permuta');
@@ -4482,13 +4443,13 @@ if(!EQUIPE){
         const x=clientes().find(y=>y.id!==c0.id&&norm(y.nome)===nm)||clientes().filter(y=>y.id!==c0.id&&norm(y.nome).includes(nm))[0];
         if(!x){toast('Cliente não encontrado');return}vincular(c0.id,x.id,true);redraw();toast(`${c0.nome} vinculado a ${x.nome}`);return}
       return _clk&&_clk(e)};
-  };
+  });
   /* aviso na lista: chip "vinculado" */
-  const _vc2=vClientes;vClientes=function(){let h=_vc2();
+  CLI_POS.push(function(h0){let h=h0;
     for(const p of vincs())for(const id of p){const c=cliById(id);if(!c)continue;const o=cliById(p[0]===id?p[1]:p[0]);if(!o)continue;
       const mk=`data-act="editCli" data-id="${esc(id)}" tabindex="0">\n    <td><span class="lname">${esc(c.nome)}</span>`;
       if(h.includes(mk)&&!h.includes(mk+`<span class="chip" title="Vinculado`))h=h.replace(mk,mk+`<span class="chip" title="Vinculado a ${esc(vincDe(id).map(x=>cliById(x).nome).join(', '))}">vinculado</span>`)}
-    return h};
+    return h});
 }
 
 
@@ -4561,12 +4522,12 @@ if(!EQUIPE){
     h=h.replace(/<button type="button" class="linkbtn" data-vdel="([^"]+)"/g,(m,id)=>`<button type="button" class="linkbtn" data-vmes="${id}" style="color:var(--primary);font-size:12px" title="Juntar os dois cadastros em um só">mesclar</button>`+m);
     h=h.replace('<button type="button" class="btn small" data-vadd>','<button type="button" class="btn small" data-vmesn title="Juntar com este cliente em um cadastro só">Mesclar</button><button type="button" class="btn small" data-vadd>');
     return h};
-  const _oc2=openCli;openCli=function(id,pre){_oc2(id,pre);if(!id)return;const prev=dlg.onclick;
+  CLI_FICHA.push(function(id,pre){if(!id)return;const prev=dlg.onclick;
     dlg.onclick=e=>{const m=e.target.closest('[data-vmes]');if(m){dlg.close();mesclarDialog(id,m.dataset.vmes);return}
       if(e.target.closest('[data-vmesn]')){const nm=norm(dlg.querySelector('[data-vnome]').value||'');if(!nm){toast('Digite o nome do cliente para mesclar');return}
         const x=clientes().find(y=>y.id!==id&&norm(y.nome)===nm)||clientes().filter(y=>y.id!==id&&norm(y.nome).includes(nm))[0];
         if(!x){toast('Cliente não encontrado');return}dlg.close();mesclarDialog(id,x.id);return}
-      return prev&&prev(e)}};
+      return prev&&prev(e)}});
 }
 
 
@@ -4741,7 +4702,7 @@ function corrigirIdsRepetidos(){
   if(n){mud.forEach(ym=>{HB['movimentacoes/'+ym]=JSON.stringify(S.mov[ym]);_salvarOrig('movimentacoes',ym)})}
   return n;
 }
-{const _rIds=render;render=function(){try{corrigirIdsRepetidos()}catch(e){console.error(e)}_rIds()}}
+{RENDER_ANTES.push(()=>{try{corrigirIdsRepetidos()}catch(e){console.error(e)}});}
 
 
 /* ================= CONFIRMAÇÕES DENTRO DA PÁGINA =================
@@ -4834,8 +4795,7 @@ function blocoAniv(d){
     ${L.length?`<ul class="list">${L.map(li).join('')}</ul>`:'<p class="hint">Nenhum parabéns para mandar neste dia.</p>'}
     ${P.length?`<p class="hint" style="margin:8px 0 0">Próximos 7 dias: ${P.map(x=>`${esc(x.c.nome)} (${dBR(x.dia).slice(0,5)}${x.aviso!==x.dia?', aviso em '+dBR(x.aviso).slice(0,5):''})`).join('; ')}.</p>`:''}</div>`;
 }
-{const _vh=vHoje;vHoje=function(){const h=_vh();const d=S.hDia||todayISO;const b=blocoAniv(d);if(!b)return h;
-  const i=h.indexOf('<div class="panel tk-sec">');return i<0?h+b:h.slice(0,i)+b+h.slice(i)}}
+{/* (camada antiga da Tarefas do dia removida: a tela é a vHoje2) */}
 main.addEventListener('click',e=>{const b=e.target.closest('[data-act="parabens"],[data-act="parabensOk"]');if(!b)return;
   const p={...(cfg().parabens||{})};const cid=b.dataset.c,dia=b.dataset.d;
   if(b.dataset.act==='parabensOk'&&p[cid]===dia)delete p[cid];else p[cid]=dia;
@@ -4859,11 +4819,11 @@ function blocoCad(D){
     </div></div>`;
 }
 if(!EQUIPE){
-  const _oc3=openCli;openCli=function(id,pre){_oc3(id,pre);
+  CLI_FICHA.push(function(id,pre){
     const c0=id?cliById(id):null;const g=dlg.querySelector('.dbody .fgrid');if(!g)return;
     g.insertAdjacentHTML('afterend',blocoCad(c0||pre?.dados||{}));crCampoCod(dlg.querySelector('#crcod'),c0||pre?.dados||{});
     const prev=dlg.onclick;dlg.onclick=e=>{const v=e.target.closest('[data-vercod]');if(v){const i=v.previousElementSibling;i.type=i.type==='password'?'text':'password';v.textContent=i.type==='password'?'mostrar':'ocultar';return}return prev&&prev(e)};
-  };
+  });
   /* exportação de clientes: inclui os dados públicos, nunca o código de acesso */
   const _lc=linhasCli;linhasCli=function(){const L=_lc();L[0]=[...L[0],'Inscrição municipal','Inscrição estadual','NIRE','Aniversário'];
     const cs=clientes();for(let i=1;i<L.length;i++){const c=cs[i-1];if(c)L[i]=[...L[i],c.insc_municipal||'',c.insc_estadual||'',c.nire||'',c.aniversario?dBR(c.aniversario):'']}return L};
@@ -4909,7 +4869,7 @@ function barraFiltroHoje(){
     ${S.hTpl||S.hBusca?`<button class="btn small" data-act="hLimpa">Limpar filtros</button>`:''}
   </div>`;
 }
-{const _vh=vHoje;vHoje=function(){const h=_vh();const i=h.indexOf('</section>');return i<0?h:h.slice(0,i+10)+barraFiltroHoje()+h.slice(i+10)}}
+{/* (camada antiga da Tarefas do dia removida: a tela é a vHoje2) */}
 main.addEventListener('click',e=>{const b=e.target.closest('[data-act="hSt"],[data-act="hLimpa"]');if(!b)return;e.preventDefault();e.stopPropagation();
   if(b.dataset.act==='hSt')S.hSt=b.dataset.v;else{S.hTpl='';S.hBusca=''}render()});
 main.addEventListener('change',e=>{if(e.target.dataset.act==='hTpl'){S.hTpl=e.target.value;render()}});
@@ -4926,7 +4886,7 @@ function chipPropria(h){
   return h;
 }
 if(!EQUIPE){
-  const _vc3=vClientes;vClientes=function(){return chipPropria(_vc3())};
+  CLI_POS.push(function(h0){return chipPropria(h0)});
   /* cria a JM Gestão uma única vez */
   function criarJMPropria(){
     if(EQUIPE||cfg().jmPropria||!S.cad.clientes)return;
@@ -4965,7 +4925,7 @@ function blocoRenov(d){
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${sem.map(c=>`<button class="btn small" data-act="${EQUIPE?'cliEq':'editCli'}" data-id="${esc(c.id)}" title="Falta: ${[!c.certificado_venc&&!c.sem_certificado?'certificado':'',!c.sst_venc?'SST':''].filter(Boolean).join(' e ')}">${esc(c.nome)}</button>`).join('')}</div></details>`:''}
   </div>`;
 }
-{const _vh=vHoje;vHoje=function(){const h=_vh();const b=blocoRenov(S.hDia||todayISO);if(!b)return h;const i=h.indexOf('<div class="panel tk-sec">');return i<0?h+b:h.slice(0,i)+b+h.slice(i)}}
+{/* (camada antiga da Tarefas do dia removida: a tela é a vHoje2) */}
 main.addEventListener('click',e=>{const b=e.target.closest('[data-act="renovOk"]');if(!b)return;e.preventDefault();
   const c=cliById(b.dataset.c);if(!c)return;const k=b.dataset.k;const novo=addAnos(c[k]>=todayISO?c[k]:todayISO,1);
   c[k]=novo;S._acao=`Renovação registrada: ${c.nome}`;salvar('cadastros','clientes');render();toast(`Próxima renovação em ${dBR(novo)}. Ajuste a data na ficha se precisar.`)});
@@ -5045,9 +5005,9 @@ function ligarSocios(){
   });
 }
 if(!EQUIPE){
-  const _oc4=openCli;openCli=function(id,pre){_oc4(id,pre);const c0=id?cliById(id):null;
+  CLI_FICHA.push(function(id,pre){const c0=id?cliById(id):null;
     const alvo=dlg.querySelector('#vincBox')||dlg.querySelector('.dbody .fgrid');if(!alvo)return;
-    alvo.insertAdjacentHTML(alvo.id==='vincBox'?'beforebegin':'afterend',blocoSocios(c0||pre?.dados||{}));ligarSocios()};
+    alvo.insertAdjacentHTML(alvo.id==='vincBox'?'beforebegin':'afterend',blocoSocios(c0||pre?.dados||{}));ligarSocios()});
 }
 if(EQUIPE&&typeof openCliEq==='function'){const _oe3=openCliEq;openCliEq=function(id){_oe3(id);const c=cliById(id);if(!c)return;const L=socios(c);if(!L.length)return;const g=dlg.querySelector('.dbody .fgrid');if(!g)return;
   g.insertAdjacentHTML('afterend',`<div class="fl" style="margin-top:12px">Sócios<ul class="list" style="font-weight:400">${L.map(s=>`<li><div class="grow"><div class="t">${esc(s.nome)}</div><div class="m">${[s.aniversario?'aniversário '+dBR(s.aniversario).slice(0,5):'',s.telefone||''].filter(Boolean).join(', ')||'sem dados'}</div></div></li>`).join('')}</ul></div>`)}}
@@ -5135,11 +5095,11 @@ semRenov=()=>clientes().filter(c=>c.status==='Ativo'&&(c.regime==='Simples Nacio
 {const _bR=blocoRenov;blocoRenov=function(d){let h=_bR(d);
   h=h.replace(/title="Falta: ([^"]*)"/g,(m,f)=>m);return h.replace('sem a data do certificado ou do SST.','sem a data do certificado, ou do SST (quando tem funcionários ou ainda não foi informado).')}}
 if(!EQUIPE){
-  const _oc5=openCli;openCli=function(id,pre){_oc5(id,pre);const c0=id?cliById(id):(pre?.dados||{});
+  CLI_FICHA.push(function(id,pre){const c0=id?cliById(id):(pre?.dados||{});
     const sst=dlg.querySelector('[data-k="sst_venc"]');if(!sst)return;const lab=sst.closest('label');
     lab.insertAdjacentHTML('beforebegin',`<label>Tem funcionários?<select data-k="funcionarios"><option value="">Não informado</option><option value="sim"${c0&&c0.funcionarios==='sim'?' selected':''}>Sim</option><option value="nao"${c0&&c0.funcionarios==='nao'?' selected':''}>Não (sem SST)</option></select></label>`);
     const sel=dlg.querySelector('[data-k="funcionarios"]');const tog=()=>{const nao=sel.value==='nao';sst.disabled=nao;lab.style.opacity=nao?.5:1;sst.title=nao?'Sem funcionários não tem programa de SST':''};tog();sel.addEventListener('change',tog);
-  };
+  });
 }
 
 initStore().then(()=>{initUsuario();setTimeout(()=>{try{window._criarJMPropria&&window._criarJMPropria()}catch(e){console.error(e)}try{jmExtras()}catch(e){console.error(e)}try{estenderFixas()}catch(e){console.error(e)}try{migrarComp()}catch(e){console.error(e)}try{limparAnteriores()}catch(e){console.error(e)}try{migrarSicredi()}catch(e){console.error(e)}},2500)});
@@ -5187,7 +5147,7 @@ function abrirMpick(btn){
   (el.querySelector('.sel')||el.querySelector('.hoje')||el.querySelector('button')).focus();
 }
 main.addEventListener('click',e=>{const b=e.target.closest('.mpick');if(!b)return;e.preventDefault();if(_mpop&&_mpop.btn===b){fecharMpick();return}abrirMpick(b)});
-{const _r=render;render=function(){fecharMpick();return _r.apply(this,arguments)}}
+{RENDER_ANTES.push(()=>{fecharMpick()});}
 
 /* ================= RECEBIMENTO / PAGAMENTO PARCIAL ================= */
 function openParcial(id){
@@ -5255,12 +5215,12 @@ function grupoCobranca(c){
   return gruposMov('Receita').find(g=>/servi[cç]os? avulsos?/i.test(g))||'Serviços Avulsos';
 }
 if(!EQUIPE){
-  const _ocP=openCli;openCli=function(id,pre){_ocP(id,pre);if(!id)return;const c=cliById(id);if(!c)return;
+  CLI_FICHA.push(function(id,pre){if(!id)return;const c=cliById(id);if(!c)return;
     const sp=dlg.querySelector('.dfoot > span');if(!sp)return;
     sp.insertAdjacentHTML('beforeend',`<button class="btn" data-lcob title="Lançar um serviço ou cobrança deste cliente, à vista ou parcelado">${ic('plus')}Lançar cobrança</button>`);
     const prev=dlg.onclick;dlg.onclick=e=>{if(e.target.closest('[data-lcob]')){dlg.close();
         openMov(null,false,{tipo:'Receita',descricao:c.nome,cliente_id:c.id,grupo:grupoCobranca(c),conta:cfg().contaPadrao||'',_R:{t:'parcelada',n:2,modo:'total'}});return}
-      return prev&&prev(e)}};
+      return prev&&prev(e)}});
 }
 
 /* ================= CONTAS: abrir lançamentos da conta ================= */
@@ -5492,7 +5452,7 @@ function vPend(){
 if(!EQUIPE){
   const i=PAGES.findIndex(p=>p[0]==='clientes');PAGES.splice(i+1,0,['pend','Pendências']);TITLES.pend='Pendências';ICON.pend=ICON.alert;VIEWS.pend=()=>vPend();buildNav();
   const badge=()=>{const b=document.querySelector('.nav[data-tab="pend"] span');if(!b)return;let n=0;try{n=pendencias().reduce((a,x)=>a+x.itens.length,0)}catch(e){}b.innerHTML='Pendências'+(n?` <span class="chip fora" style="margin-left:4px;padding:0 6px">${n}</span>`:'')};
-  const _r=render;render=function(){const r=_r.apply(this,arguments);try{badge()}catch(e){}return r};
+  RENDER_DEPOIS.push(()=>{try{badge()}catch(e){}});
   main.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
     if(a==='pJuntar'){if(!confirm(`Passar todos os lançamentos da conta "${b.dataset.de}" para "${b.dataset.para}"?`))return;juntarConta(b.dataset.de,b.dataset.para)}
     else if(a==='pContaOk'){setCfg({contaOk:[...new Set([...(cfg().contaOk||[]),b.dataset.c])]});render()}
@@ -5715,7 +5675,7 @@ function abrirReajuste(){
   if(!dlg.open)dlg.showModal();
 }
 if(!EQUIPE){
-  const _vc=vClientes;vClientes=function(){return _vc().replace(`<button class="btn" data-act="gerarHon">`,`<button class="btn" data-act="reajuste">${ic('percent')}Reajuste</button><button class="btn" data-act="gerarHon">`)};
+  CLI_POS.push(function(h0){return h0.replace(`<button class="btn" data-act="gerarHon">`,`<button class="btn" data-act="reajuste">${ic('percent')}Reajuste</button><button class="btn" data-act="gerarHon">`)});
   main.addEventListener('click',e=>{if(e.target.closest('[data-act="reajuste"]')){e.preventDefault();abrirReajuste()}});
 }
 
@@ -5824,8 +5784,7 @@ async function ajAplicar(){
   render();toast(`Ajuste ${ano} gravado em ${nc} cliente(s) a partir de ${mesAno(desde)}${nm?`, ${nm} cobrança(s) atualizada(s)`:''}${nx?`, ${nx} 13º excluído(s)`:''}`);
 }
 if(!EQUIPE){
-  const _ct=cliTabs;cliTabs=function(){return _ct().replace('</div></div>',`<button data-act="cView" data-v="ajuste" aria-pressed="${S.cView==='ajuste'}">Ajuste anual</button></div></div>`)};
-  const _vc=vClientes;vClientes=function(){if(S.cView==='ajuste')return vAjuste();return _vc()};
+  CLI_ABAS.push({v:'ajuste',nome:'Ajuste anual',fn:()=>vAjuste()});
   const ajInd=(id,patch)=>{const ano=+(S.ajAno||ajAnoPadrao()),A=ajCfg(ano),ind={...A.ind},o={...(ind[id]||{}),...patch};
     for(const k of Object.keys(o))if(o[k]==null||o[k]===false&&k==='fora')delete o[k];
     if(Object.keys(o).length)ind[id]=o;else delete ind[id];S._acao='Ajuste anual: '+(cliById(id)||{}).nome;ajSalvar(ano,{ind})};
@@ -5882,8 +5841,7 @@ function vRent(){
   <p class="hint" style="margin-top:10px">Os primeiros da lista são os que menos pagam por hora: candidatos a reajuste ou a rever o escopo. Recebido considera tudo o que o cliente pagou no período (honorários, serviços e 13º).</p>`;
 }
 if(!EQUIPE){
-  const _ct=cliTabs;cliTabs=function(){return _ct().replace('</div></div>',`<button data-act="cView" data-v="rent" aria-pressed="${S.cView==='rent'}">Rentabilidade</button></div></div>`)};
-  const _vc=vClientes;vClientes=function(){if(S.cView==='rent')return vRent();return _vc()};
+  CLI_ABAS.push({v:'rent',nome:'Rentabilidade',fn:()=>vRent()});
   main.addEventListener('change',e=>{const t=e.target;
     if(t.matches('[data-act="rPer"]')){S.rPer=t.value;render();return}
     if(t.dataset.omin){const o={...(cfg().obgMin||{})};o[t.dataset.omin]=Math.max(0,+t.value||0);S._acao='Tempo médio de obrigação';setCfg({obgMin:o});render()}});
@@ -5930,7 +5888,7 @@ function blocoLembretes(){
       <button class="btn small" data-lpula="${esc(x.k)}" title="Não enviar este lembrete">Pular</button></span></li>`}).join('')}</ul></div>`;
 }
 if(!EQUIPE){
-  {const _vh=vHoje;vHoje=function(){const h=_vh();if(S.hDia&&S.hDia!==todayISO)return h;const b=blocoLembretes();if(!b)return h;const i=h.indexOf('</section>');return i<0?b+h:h.slice(0,i+10)+b+h.slice(i+10)}}
+  {/* (camada antiga da Tarefas do dia removida: a tela é a vHoje2) */}
   main.addEventListener('click',e=>{
     const a=e.target.closest('[data-lenv]'),p=e.target.closest('[data-lpula]'),s=e.target.closest('[data-act="lembSeq"]');
     if(!a&&!p&&!s)return;
@@ -6021,7 +5979,7 @@ function aposSnap(col){
   if(col==='cadastros')mergeFin(false);
   if(finOk())setTimeout(migrarFin,300);
 }
-{const _r=render;render=function(){try{mergeFin(false)}catch(e){}return _r.apply(this,arguments)}}
+{RENDER_ANTES.push(()=>{try{mergeFin(false)}catch(e){}});}
 async function migrarFin(){
   if(_migFin||!finOk())return;
   /* decide pelo que está GRAVADO no banco (os clientes em memória já vêm juntados com a parte financeira) */
@@ -6598,8 +6556,8 @@ main.addEventListener('change',e=>{if(S.tab!=='robos')return;const t=e.target;
 /* quando o cadastro muda, atualiza nome/CNPJ/I.E. que o robô usa */
 {const _sv2=salvar;salvar=function(col,id){const r=_sv2.apply(this,arguments);if(col==='cadastros'&&LOADED.has('robos'))setTimeout(()=>robSync(false),400);return r}}
 /* aviso no menu quando há guia de ICMS no mês ou PC pedindo autorização */
-{const _r2=render;render=function(){const r=_r2.apply(this,arguments);try{const el=document.querySelector('.nav[data-tab="robos"] span');if(el){const d=robIcmsDoc(robRefs()[0]||refAnt());const n=(d?.itens||[]).filter(x=>x.situacao==='TEM GUIA').length;const p=robPedidos.filter(x=>!robAcessos.some(y=>y.uid===x.uid)).length;
-  el.innerHTML='Robôs fiscais'+(n?` <span class="chip fora" style="margin-left:4px;padding:0 6px" title="clientes com guia de ICMS">${n}</span>`:'')+(p?` <span class="chip saz" style="margin-left:4px;padding:0 6px" title="computador aguardando autorização">!</span>`:'')}}catch(err){}return r}}
+{RENDER_DEPOIS.push(()=>{try{const el=document.querySelector('.nav[data-tab="robos"] span');if(el){const d=robIcmsDoc(robRefs()[0]||refAnt());const n=(d?.itens||[]).filter(x=>x.situacao==='TEM GUIA').length;const p=robPedidos.filter(x=>!robAcessos.some(y=>y.uid===x.uid)).length;
+  el.innerHTML='Robôs fiscais'+(n?` <span class="chip fora" style="margin-left:4px;padding:0 6px" title="clientes com guia de ICMS">${n}</span>`:'')+(p?` <span class="chip saz" style="margin-left:4px;padding:0 6px" title="computador aguardando autorização">!</span>`:'')}}catch(err){}});}
 
 /* ---------- Conferência pela Receita: PGDAS-D transmitido e DAS pago (Integra Contador, só consulta) ----------
    O agente do PC grava robos/conf_AAAA-MM {itens:[{clienteId,cnpj,sist:'pgdas',situacao,numero,transmissao,dasPago}]}.
@@ -7049,7 +7007,7 @@ function visaoCliente(X){
       ${cobT&&typeof waBtn==='function'?`<p class="hint" style="display:flex;gap:8px;align-items:center;margin:6px 0 10px">Cobranças vencidas: ${x.cob.length} lançamento(s), ${brl2(cobT)} ${waBtn(x.c,x.cob,true)}</p>`:''}</details>`}).join('');
   return `<div class="panel tk-sec" id="h-cli"><h3>Por cliente <small>${L.length} com pendência</small></h3>${rows||'<p class="hint">Nenhum cliente com pendência.</p>'}</div>`;
 }
-function vHoje2(){
+function vHoje2Base(){
   const X=dadosHoje2();
   const cobr=X.cobrar,cobTot=cobr.reduce((a,m)=>a+(+m.valor||0),0),nCob=new Set(cobr.map(m=>clienteDe(m)||m.descricao)).size;
   const nConc=X.tFeitas.length+X.obgFeitasHoje;
@@ -7089,7 +7047,9 @@ function vHoje2(){
   </form>`:''}
   ${corpo}`;
 }
-vHoje=function(){if(S.hDia&&S.hDia!==todayISO)return vDia(S.hDia);return vHoje2()};
+const HOJE_POS=[];
+function vHoje2(){let h=vHoje2Base();for(const f of HOJE_POS)h=f(h);return h}
+
 main.addEventListener('click',e=>{if(e.target.closest('[data-act="verConcl"]'))return;const b=e.target.closest('[data-act="hIr"],[data-act="hModo"],[data-act="feitoAbrir"]');if(!b)return;e.preventDefault();e.stopPropagation();const a=b.dataset.act;
   if(a==='feitoAbrir'){S.feitoAbrir=true;render();setTimeout(()=>main.querySelector('[data-feitoem]')?.focus(),0);return}
   if(a==='hModo'){S.hModo=b.dataset.v;render();return}
@@ -7178,7 +7138,7 @@ function decorarConf(){
     const sm=d.querySelector('summary');if(!sm)return;
     sm.insertAdjacentHTML('beforeend',`<button class="btn small" data-act="obgConfGrupo" data-keys="${esc(bs.map(x=>x.dataset.y+'§'+x.dataset.k).join('¦'))}">Conferir ${bs.length}</button>`)});
 }
-{const _r=render;render=function(){const r=_r.apply(this,arguments);try{decorarConf()}catch(e){console.error(e)}return r}}
+{RENDER_DEPOIS.push(()=>{try{decorarConf()}catch(e){console.error(e)}});}
 main.addEventListener('click',e=>{const b=e.target.closest('[data-act="obgConf"],[data-act="obgConfGrupo"],[data-act="obgDesconf"],[data-act="confTodas"]');if(!b)return;e.preventDefault();e.stopPropagation();const a=b.dataset.act;
   if(a==='obgConf')openConf([{y:b.dataset.y,k:b.dataset.k}]);
   else if(a==='obgDesconf')desfazerConf(b.dataset.y,b.dataset.k);
@@ -7193,13 +7153,13 @@ function blocoConferir(L){
   return urg+`<h4 style="color:var(--warning)">A conferir (${L.length}) <button class="btn small" data-act="confTodas" style="margin-left:8px">Conferir todas</button></h4>
     <ul class="list">${[...g.entries()].map(([n,l])=>`<li><div class="grow"><div class="t">${esc(n)} <span class="muted">${l.length} cliente${l.length>1?'s':''}</span></div><div class="m">${l.slice(0,6).map(x=>esc(x.o.c.nome)).join(', ')}${l.length>6?` e mais ${l.length-6}`:''}</div></div><button class="btn small" data-act="obgConfGrupo" data-keys="${esc(l.map(x=>x.y+'§'+x.k).join('¦'))}">Conferir ${l.length}</button></li>`).join('')}</ul>`;
 }
-{const _v=vHoje2;vHoje2=function(){let h=_v();const AC=aConferir(),n=AC.length;
+{HOJE_POS.push(function(h0){let h=h0;const AC=aConferir(),n=AC.length;
   h=h.replace(/<div class="kpi kpi-link" role="button" tabindex="0" data-act="hIr" data-alvo="concl">[\s\S]*?<\/section>/,m=>{
     const nConc=(m.match(/<div class="v[^"]*">(\d+)<\/div>/)||[])[1]||'0';
     return kpiLink(stat('A conferir',String(n),`obrigações feitas, falta a 2ª checagem. <button class="linkbtn" data-act="verConcl" data-d="${todayISO}" style="color:var(--primary)">${nConc} concluída(s) hoje</button>`,'check',n?'w':'a'),'conf')+'\n  </section>'});
   const b=blocoConferir(AC);
   if(b){h=h.replace(/(<div class="panel tk-sec h-foco" id="h-foco"><h3>Foco de hoje <small>)(\d+)(<\/small><\/h3>)/,(m,a,c,z)=>a+(+c+n)+z+b);h=h.replace('<div class="h-ok">','<div class="h-ok" hidden>')}
-  return h}}
+  return h});}
 main.addEventListener('click',e=>{if(e.target.closest('[data-act="verConcl"]'))return;const b=e.target.closest('[data-act="hIr"][data-alvo="conf"]');if(!b)return;e.stopPropagation();const el=document.getElementById('h-foco');if(S.hModo==='cliente'){S.hModo='prazo';render()}(document.getElementById('h-foco')||el)?.scrollIntoView({behavior:'smooth',block:'start'})},true);
 
 
@@ -7280,8 +7240,7 @@ function vInad(){
   <p class="hint" style="margin-top:10px">"Sem lançamento" é o honorário que deveria existir pelo cadastro e não foi gerado: ele não aparece como atrasado em lugar nenhum. Gere em Movimentações, Gerar honorários (não repete quem já tem) ou registre que o cliente não deve aquele mês.</p>`;
 }
 if(!EQUIPE){
-  const _ct=cliTabs;cliTabs=function(){return _ct().replace('</div></div>',`<button data-act="cView" data-v="inad" aria-pressed="${S.cView==='inad'}">Inadimplência</button></div></div>`)};
-  const _vc=vClientes;vClientes=function(){if(S.cView==='inad')return vInad();return _vc()};
+  CLI_ABAS.push({v:'inad',nome:'Inadimplência',fn:()=>vInad()});
   main.addEventListener('click',e=>{const b=e.target.closest('[data-act="pCliI"]');if(b){e.preventDefault();openCli(b.dataset.id)}});
   main.addEventListener('change',e=>{const t=e.target;if(t.matches('[data-act="inAno"]')){S.inAno=+t.value;render()}else if(t.matches('[data-act="inTodos"]')){S.inTodos=t.checked;render()}});
 }
