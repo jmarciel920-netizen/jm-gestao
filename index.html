@@ -3581,7 +3581,9 @@ function blocoMovs(k,titulo,movs){
     <span class="v vd">${brl2(tot)}</span></summary><ul class="list tk-list">${movs.map(itemMov).join('')}</ul></details>`;
 }
 function ultimaBaixa(){let u='';for(const m of allMovs())if(m.status==='Pago'){const d=dCaixa(m);if(d<=todayISO&&d>u)u=d}return u}
-function backupInfo(){const u=cfg().ultimoBackup;const d=u?Math.round((new Date(todayISO)-new Date(u))/864e5):null;return{u,d,atrasado:!u||d>7}}
+/* último backup: o mais recente entre o arquivo baixado e o backup no Google Drive */
+function backupInfo(){const dl=cfg().ultimoBackup||'';let dr='';try{const em=window.JM_DRIVE_ST&&window.JM_DRIVE_ST.drive&&window.JM_DRIVE_ST.drive.em;if(em)dr=new Date(em).toLocaleDateString('sv-SE')}catch(e){}
+  const u=[dl,dr].filter(Boolean).sort().pop()||null;const d=u?Math.round((new Date(todayISO)-new Date(u))/864e5):null;return{u,d,atrasado:!u||d>7,drive:dr||null,download:dl||null}}
 function dadosHoje(){
   const d7=addDays(todayISO,7),ini=obgDesde();
   const ob=obrigEntre(ini<todayISO?ini:todayISO,d7);
@@ -7313,11 +7315,13 @@ function faixaRiscos(){
     ${it(atr?'d':'a',atr?`${atr} atrasada${atr===1?'':'s'}`:'Nada em atraso',atr?[leg?`${leg} obrigaç${leg===1?'ão':'ões'} com multa`:'',tar?`${tar} tarefa${tar===1?'':'s'}`:'',pg?`${pg} conta${pg===1?'':'s'} a pagar`:''].filter(Boolean).join(', ')+(hoje?`; ${hoje} para hoje`:''):(hoje?`${hoje} para hoje`:'obrigações, tarefas e contas'),'rkIr','hoje')}
     ${it(urg?'d':conf?'w':'a',conf?`${conf} a conferir`:'Tudo conferido',urg?`${urg} vence(m) até amanhã`:'segunda checagem das entregas','rkIr','hoje')}
     ${it(inad+sem>0?'w':'a',`Inadimplência ${nowY}: ${brl(inad+sem)}`,`${brl(inad)} em atraso, ${brl(sem)} sem lançamento`,'rkIr','inad')}
+    ${(()=>{const b=backupInfo();return it(!b.u||b.d>7?'d':b.d>1?'w':'a',b.u?`Backup: ${dBR(b.u)}`:'Nenhum backup',b.u?(b.d===0?'feito hoje':b.d===1?'feito ontem':`há ${b.d} dias`)+(b.drive?`; Drive ${dBR(b.drive)}`:'')+(b.download?`; arquivo ${dBR(b.download)}`:''):'faça o primeiro em Backup e configurações','rkIr','cfgp')})()}
   </div>`;
 }
 if(!EQUIPE){
   (()=>{const st=document.createElement('style');st.textContent=`
-.riscos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.riscos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
+@media(max-width:1100px){.riscos{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .risco{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid var(--border);border-left:4px solid var(--rec);background:var(--card);border-radius:10px;padding:10px 12px;cursor:pointer;color:var(--fg);font:inherit;min-width:0}
 .risco b{font-size:14px}.risco span{font-size:12px;color:var(--muted-fg)}
 .risco.w{border-left-color:var(--warning)}.risco.d{border-left-color:var(--des)}
@@ -7326,7 +7330,7 @@ if(!EQUIPE){
 @media(max-width:760px){.riscos{grid-template-columns:1fr}}`;document.head.appendChild(st)})();
   DASH_POS.push(function(h0){const h=h0;return h.replace('<section class="kpis k6 k4">',faixaRiscos()+'<section class="kpis k6 k4">')});
   main.addEventListener('click',e=>{const b=e.target.closest('[data-act="rkIr"]');if(!b)return;e.preventDefault();
-    if(b.dataset.alvo==='inad'){S.tab='clientes';S.cView='inad'}else S.tab='hoje';savePrefs();render();window.scrollTo(0,0)});
+    if(b.dataset.alvo==='inad'){S.tab='clientes';S.cView='inad'}else if(b.dataset.alvo==='cfgp')S.tab='cfgp';else S.tab='hoje';savePrefs();render();window.scrollTo(0,0)});
 }
 
 
@@ -7754,7 +7758,7 @@ window.JM_DRIVE_BACKUP=async function(){
 /* teste de restauração: baixa o backup mais recente do Drive, abre (decifra) e confere, sem gravar nada no sistema */
 async function carregarStDrive(){const st={};try{const a=await getDoc(doc(fs,'sistema/drive'));if(a.exists())st.drive=JSON.parse(a.data().j)}catch(e){}
   try{const b=await getDoc(doc(fs,'sistema/driveTeste'));if(b.exists())st.teste=JSON.parse(b.data().j)}catch(e){}
-  window.JM_DRIVE_ST=st;try{if(typeof S!=='undefined'&&S.tab==='cfgp')render()}catch(e){}}
+  window.JM_DRIVE_ST=st;try{if(typeof S!=='undefined'&&['cfgp','painel','hoje'].includes(S.tab))render()}catch(e){}}
 window.JM_DRIVE_TESTE=async function(){
   const t0=Date.now();let arquivo='',res={ok:false};
   try{
@@ -7785,7 +7789,7 @@ function prepararDrive(){
     let n=0;while(!(window.jmBackupJSON&&window.jmBackupJSON())&&n++<30)await new Promise(r=>setTimeout(r,2000));
     if(!(window.jmBackupJSON&&window.jmBackupJSON()))return;
     if(tok&&Date.now()<tokAte){window.JM_DRIVE_BACKUP();return}
-    aviso('O backup de hoje no seu Google Drive ainda não foi feito.',[['Fazer agora',()=>{fechaAviso();window.JM_DRIVE_BACKUP()},true],['Depois',fechaAviso]],{faixa:true});
+    aviso('O backup de hoje no seu Google Drive ainda não foi feito.'+(ult?' Último: '+new Date(ult).toLocaleDateString('pt-BR')+'.':' Nenhum backup no Drive ainda.'),[['Fazer agora',()=>{fechaAviso();window.JM_DRIVE_BACKUP()},true],['Depois',fechaAviso]],{faixa:true});
   },6000);
 }
 
