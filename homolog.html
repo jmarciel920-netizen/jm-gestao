@@ -1075,7 +1075,7 @@ function openCliBase(id,pre){
       const c={...D,nome:String(D.nome).trim(),honorario_mensal:r2(parseBR(D.honorario_mensal)),dia_vencimento:D.dia_vencimento?+D.dia_vencimento:undefined,
         aliases:(Array.isArray(D.aliases)?D.aliases:String(D.aliases||'').split('\n')).map(s=>s.trim()).filter(Boolean)};
       if(c0&&c0.nome&&c.nome!==c0.nome&&!c.aliases.some(x=>normDesc(x)===normDesc(c0.nome)))c.aliases.push(c0.nome);
-      if(c.tipo_cliente!=='PF'&&c.aniversario&&socios(c).some(s=>s.aniversario===c.aniversario))delete c.aniversario;
+      if(c.tipo_cliente!=='PF'&&c.aniversario&&socios(c).some(s=>String(s.aniversario||'').slice(5,10)===String(c.aniversario).slice(5,10)))delete c.aniversario;
       if(c.status==='Inativo'&&!c.data_inativacao)c.data_inativacao=todayISO;if(!c0){c.treze=trezeDe(D);if(!c.natureza)c.natureza=natPadrao(c)}if(c.status==='Ativo')delete c.data_inativacao;
       Object.keys(c).forEach(k=>{if(c[k]===undefined||c[k]==='')delete c[k]});
       if(!S.cad.clientes)S.cad.clientes={itens:[]};
@@ -5039,14 +5039,18 @@ if(EQUIPE&&typeof openCliEq==='function'){CLI_FICHA_EQ.push(function(id){const c
 aniversariantes=function(d){
   const y=+d.slice(0,4),out=[];
   for(const c of clientes()){
-    const pessoas=[{nome:null,aniversario:c.aniversario,telefone:c.telefone},...socios(c)];
+    const pessoas=pessoasAniv(c);
     for(const p of pessoas){if(!p.aniversario)continue;
       for(const yy of [y,y+1]){const a=anivEm({aniversario:p.aniversario},yy);if(a&&a.aviso===d)out.push({c,socio:p.nome,fone:p.telefone||c.telefone,...a})}}}
   return out.sort((a,b)=>a.dia.localeCompare(b.dia)||a.c.nome.localeCompare(b.c.nome,'pt-BR'));
 };
+/* empresa e sócio com o mesmo dia e mês: o aviso sai uma vez só, no nome do sócio */
+function pessoasAniv(c){const so=socios(c);const md=a=>String(a||'').slice(5,10);
+  const dupl=c.tipo_cliente!=='PF'&&c.aniversario&&so.some(s=>s.aniversario&&md(s.aniversario)===md(c.aniversario));
+  return[...(dupl?[]:[{nome:null,aniversario:c.aniversario,telefone:c.telefone}]),...so]}
 proxAniv=function(d,dias=7){
   const out=[];const fim=addDays(d,dias),y=+d.slice(0,4);
-  for(const c of clientes()){const pessoas=[{nome:null,aniversario:c.aniversario},...socios(c)];
+  for(const c of clientes()){const pessoas=pessoasAniv(c);
     for(const p of pessoas){if(!p.aniversario)continue;for(const yy of [y,y+1]){const a=anivEm({aniversario:p.aniversario},yy);if(a&&a.aviso>d&&a.aviso<=fim)out.push({c,socio:p.nome,...a})}}}
   return out.sort((a,b)=>a.dia.localeCompare(b.dia));
 };
