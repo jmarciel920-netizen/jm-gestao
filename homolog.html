@@ -3268,7 +3268,10 @@ function openCarteira(pre){
 
 /* ================= FATURAMENTO ================= */
 ICON.fat='<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>';
-const fatRec=m=>m.tipo==='Receita'&&catDe('Receita',m.grupo)==='rb';
+/* empréstimos e financiamentos recebidos não são faturamento, mesmo lançados num grupo de receita */
+const EMPREST_RE=/empr[eé]stimo|financiamento|capital de giro|pronampe/i;
+const entradaEmprest=m=>m.tipo==='Receita'&&EMPREST_RE.test(String(m.descricao||'')+' '+String(m.grupo||''));
+const fatRec=m=>m.tipo==='Receita'&&catDe('Receita',m.grupo)==='rb'&&!entradaEmprest(m);
 function vFat(){
   const view=S.fView||'mes';
   const tabs=`<div class="bar-tools"><div class="subtabs" role="group">${[['mes','Por mês'],['servico','Por serviço'],['cliente','Por cliente']].map(([k,n])=>`<button data-act="fView" data-v="${k}" aria-pressed="${view===k}">${n}</button>`).join('')}</div></div>`;
@@ -7786,6 +7789,150 @@ RENDER_DEPOIS.push(()=>{if(S.tqSelOn&&!(S.tab==='hoje'&&S.hAba==='tar')){S.tqSel
     oc&&oc(e);
   };
 }}
+
+
+/* ================= RELATÓRIO DE FATURAMENTO PARA BANCO (dez/2026) =================
+   Só o dono (fica na tela Faturamento). Lê as receitas de serviço; grava apenas os nomes da assinatura
+   em financeiro/config (relBanco), que a equipe não lê. Gera PDF pela impressão do navegador e planilha. */
+(()=>{const st=document.createElement('style');st.textContent=`
+#jmrel{display:none}
+@media print{
+  body.rel-print>*:not(#jmrel){display:none!important}
+  body.rel-print #jmrel{display:block!important}
+  @page{size:A4;margin:18mm 16mm}
+}
+#jmrel{font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;font-size:11pt;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#jmrel .topo{display:flex;align-items:center;gap:14px;background:#12284a;color:#fff;padding:14px 18px;border-bottom:4px solid #c9a227}
+#jmrel .marca{width:46px;height:46px;border:2px solid #c9a227;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:17pt;color:#c9a227;letter-spacing:-.02em;flex:none}
+#jmrel .topo b{display:block;font-size:12.5pt;letter-spacing:.02em}
+#jmrel .topo span{font-size:9.5pt;color:#d9dfe8}
+#jmrel h1{font-size:15pt;text-align:center;margin:22px 0 2px;letter-spacing:.06em;color:#12284a}
+#jmrel .sub{text-align:center;margin:0 0 18px;font-size:10.5pt;color:#555}
+#jmrel .sub:after{content:'';display:block;width:70px;height:3px;background:#c9a227;margin:8px auto 0}
+#jmrel table{width:100%;border-collapse:collapse;margin:12px 0}
+#jmrel th,#jmrel td{padding:6px 12px!important;font-size:10.5pt;border:0!important;border-bottom:1px solid #d6dbe3!important;color:#1a1a1a;background:none}
+#jmrel th{background:#12284a!important;color:#fff!important;text-align:left;text-transform:none!important;letter-spacing:.03em!important;font-weight:700;border:0}
+#jmrel tbody tr:nth-child(even) td{background:#f3f5f9}
+#jmrel td.v,#jmrel th.v{text-align:right;font-variant-numeric:tabular-nums}
+#jmrel tfoot td{font-weight:700;background:#fbf5e1;border-bottom:1px solid #c9a227!important;color:#12284a}
+#jmrel tfoot tr:first-child td{border-top:2px solid #c9a227!important}
+#jmrel .loc{margin:22px 0 50px}
+#jmrel .ass{display:flex;gap:40px;justify-content:space-between;margin-top:10px}
+#jmrel .ass div{flex:1;border-top:1px solid #12284a;padding-top:4px;text-align:center;font-size:10pt}
+#jmrel .rod{margin-top:34px;border-top:2px solid #c9a227;padding-top:6px;font-size:8.5pt;color:#555;display:flex;justify-content:space-between;gap:10px}
+.rf-prev{border:1px solid var(--border);border-radius:10px;max-height:320px;overflow:auto}
+.rf-prev table{width:100%;border-collapse:collapse}
+.rf-prev th,.rf-prev td{padding:6px 10px;border-bottom:1px solid var(--border);font-size:13px}
+.rf-prev td.v,.rf-prev th.v{text-align:right;font-variant-numeric:tabular-nums}
+.rf-prev tfoot td{font-weight:700}
+.rf-base{display:flex;flex-direction:column;gap:6px}
+.rf-dlg .fgrid>label{min-width:0}
+.rf-dlg input[type=month]{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+.rf-dlg .fgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media (max-width:640px){.rf-dlg .fgrid{grid-template-columns:minmax(0,1fr)}.rf-prev th:nth-child(2),.rf-prev td:nth-child(2){display:none}}
+.rf-base label{display:flex!important;flex-direction:row!important;gap:8px;align-items:flex-start;color:var(--fg)}
+.rf-base input[type=radio]{width:auto!important;flex:none;margin-top:3px}
+`;document.head.appendChild(st)})();
+
+const REL_EMP={razao:'JM GESTÃO CONTÁBIL E PERÍCIAS LTDA',cnpj:'64.211.255/0001-86',cidade:'Ivinhema/MS',inicio:'2026-01'};
+const REL_BASES={comp:['Faturado por competência','Serviços prestados no mês, com ou sem nota (vencimento no mês).'],
+  nf:['Só serviços com NFS-e emitida','Bate com as notas fiscais; serviços sem nota ficam de fora.'],
+  rec:['Recebido no mês (caixa)','Valores pagos pelos clientes, pela data do pagamento.']};
+const ymAdd=(ym,n)=>addMonths(ym+'-01',n).slice(0,7);
+const ymBR=ym=>`${MESES_L[+ym.slice(5,7)-1]}/${ym.slice(0,4)}`;
+function relFatDados(de,ate,base){
+  const meses=[];for(let m=de;m<=ate&&meses.length<36;m=ymAdd(m,1))meses.push(m);
+  const acc=Object.fromEntries(meses.map(m=>[m,{v:0,n:0}]));
+  for(const m of allMovs()){
+    if(!fatRec(m)||m.status==='Cancelado')continue;
+    if(base==='nf'&&!m.nf)continue;
+    let k;if(base==='rec'){if(m.status!=='Pago')continue;k=String(m.data_pag||m.data||'').slice(0,7)}else k=String(m.data||'').slice(0,7);
+    if(acc[k]){acc[k].v+=+m.valor||0;acc[k].n++}
+  }
+  const L=meses.map(m=>({m,v:r2(acc[m].v),n:acc[m].n}));const tot=r2(L.reduce((a,x)=>a+x.v,0));
+  return{L,tot,media:L.length?r2(tot/L.length):0};
+}
+function relFatTexto(P,D){
+  const hojeExt=`${+todayISO.slice(8)} de ${MESES_L[+todayISO.slice(5,7)-1].toLowerCase()} de ${todayISO.slice(0,4)}`;
+  const nomeBase=P.base==='rec'?'receita bruta recebida':P.base==='nf'?'faturamento bruto, conforme notas fiscais de serviço emitidas':'faturamento bruto';
+  return `<div class="topo"><div class="marca">JM</div><div><b>${esc(REL_EMP.razao)}</b><span>CNPJ ${esc(REL_EMP.cnpj)} · ${esc(REL_EMP.cidade)}</span></div></div>
+  <h1>DECLARAÇÃO DE FATURAMENTO</h1><p class="sub">Período: ${ymBR(P.de)} a ${ymBR(P.ate)}</p>
+  <p>Declaramos, para os devidos fins, que a empresa acima identificada apresentou o ${nomeBase} abaixo discriminado, mês a mês, no período de ${ymBR(P.de).toLowerCase()} a ${ymBR(P.ate).toLowerCase()}:</p>
+  <table><thead><tr><th>Mês</th><th class="v">Valor (R$)</th></tr></thead><tbody>
+  ${D.L.map(x=>`<tr><td>${ymBR(x.m)}</td><td class="v">${brl2(x.v).replace('R$','').trim()}</td></tr>`).join('')}</tbody>
+  <tfoot><tr><td>Total do período (${D.L.length} meses)</td><td class="v">${brl2(D.tot).replace('R$','').trim()}</td></tr>
+  <tr><td>Média mensal</td><td class="v">${brl2(D.media).replace('R$','').trim()}</td></tr></tfoot></table>
+  <p>Valor total por extenso: ${esc(extensoBRL(D.tot))}.</p>
+  <p class="loc">${esc(REL_EMP.cidade.replace('/',' / '))}, ${hojeExt}.</p>
+  <div class="ass"><div>${esc(P.socio||'')}<br>Sócio-administrador</div><div>${esc(P.contador||'')}<br>Contador${P.crc?` · CRC ${esc(P.crc)}`:''}</div></div>
+  <div class="rod"><span>Valores conforme os registros contábeis e financeiros da empresa.</span><span>Emitido em ${dBR(todayISO)}</span></div>`;
+}
+/* valor por extenso em reais */
+function extensoBRL(v){
+  const U=['','um','dois','três','quatro','cinco','seis','sete','oito','nove','dez','onze','doze','treze','quatorze','quinze','dezesseis','dezessete','dezoito','dezenove'];
+  const D=['','','vinte','trinta','quarenta','cinquenta','sessenta','setenta','oitenta','noventa'];
+  const C=['','cento','duzentos','trezentos','quatrocentos','quinhentos','seiscentos','setecentos','oitocentos','novecentos'];
+  const ate999=n=>{if(n===0)return'';if(n===100)return'cem';const c=Math.floor(n/100),r=n%100,p=[];if(c)p.push(C[c]);if(r){if(r<20)p.push(U[r]);else{p.push(D[Math.floor(r/10)]+(r%10?' e '+U[r%10]:''))}}return p.join(' e ')};
+  const int=n=>{if(n===0)return'zero';const g=[[1e9,'bilhão','bilhões'],[1e6,'milhão','milhões'],[1e3,'mil','mil']];const p=[];let r=n;
+    for(const [b,s,pl] of g){const q=Math.floor(r/b);if(q){p.push(b===1e3&&q===1?'mil':`${ate999(q)} ${q===1?s:pl}`);r%=b}}
+    if(r)p.push(ate999(r));return p.length>1&&r&&(r<100||r%100===0)?p.slice(0,-1).join(' ')+' e '+p[p.length-1]:p.join(' ')};
+  const cents=Math.round((+v||0)*100),re=Math.floor(cents/100),ce=cents%100;
+  let s='';if(re||!ce)s=int(re)+(re===1?' real':(re%1e6===0&&re?' de reais':' reais'));
+  if(ce)s+=(s?' e ':'')+int(ce)+(ce===1?' centavo':' centavos');
+  return s;
+}
+function openRelFat(){
+  if(EQUIPE)return;
+  const sv=cfg().relBanco||{};
+  const P={de:[ymAdd(curYM,-12),REL_EMP.inicio].sort()[1],ate:ymAdd(curYM,-1),base:sv.base||'comp',socio:sv.socio||'',contador:sv.contador||'',crc:sv.crc||'MS-015831/O-0'};
+  dlg.classList.add('rf-dlg');dlg.addEventListener('close',()=>dlg.classList.remove('rf-dlg'),{once:true});
+  dlg.innerHTML=`<div class="dhead"><div><h3>Faturamento para o banco</h3><div class="muted" style="font-size:13px">Declaração mês a mês para pedido de crédito, cadastro ou financiamento</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  <div class="dbody"><div class="fgrid">
+    <label>De<input type="month" data-rf="de" value="${P.de}" max="${curYM}"></label>
+    <label>Até<input type="month" data-rf="ate" value="${P.ate}" max="${curYM}"></label>
+    <div style="grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap">${[[12,'Últimos 12 meses'],[6,'Últimos 6 meses'],[3,'Últimos 3 meses'],['ano','Ano de '+(+curYM.slice(0,4)-1)],['atual','Este ano até agora']].map(([k,n])=>`<button type="button" class="btn small" data-rfp="${k}">${n}</button>`).join('')}</div>
+    <div class="rf-base" style="grid-column:1/-1" role="radiogroup" aria-label="Base dos valores"><b style="font-size:13px">Base dos valores</b>${Object.entries(REL_BASES).map(([k,[n,d]])=>`<label><input type="radio" name="rfbase" data-rf="base" value="${k}"${P.base===k?' checked':''}><span><b>${n}</b><br><span class="muted" style="font-size:12px">${d}</span></span></label>`).join('')}</div>
+    <label>Sócio-administrador (assinatura)<input type="text" data-rf="socio" value="${esc(P.socio)}" placeholder="Nome completo"></label>
+    <label>Contador (assinatura)<input type="text" data-rf="contador" value="${esc(P.contador)}" placeholder="Nome completo"></label>
+    <label>CRC do contador<input type="text" data-rf="crc" value="${esc(P.crc)}"></label>
+    <div style="grid-column:1/-1" data-rfprev></div>
+  </div></div>
+  <div class="dfoot"><span class="muted" style="font-size:12px" data-rfmsg></span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-close>Fechar</button><button class="btn" data-rfx>Planilha (Excel)</button><button class="btn primary" data-rfpdf>Gerar PDF</button></span></div>`;
+  const prev=()=>{const box=dlg.querySelector('[data-rfprev]'),msg=dlg.querySelector('[data-rfmsg]');
+    if(!P.de||!P.ate||P.de>P.ate){box.innerHTML='<p class="hint" style="color:var(--destructive)">O mês inicial precisa ser antes do final.</p>';return null}
+    const n=(+P.ate.slice(0,4)*12+ +P.ate.slice(5,7))-(+P.de.slice(0,4)*12+ +P.de.slice(5,7))+1;
+    if(n>36){box.innerHTML='<p class="hint" style="color:var(--destructive)">No máximo 36 meses por declaração.</p>';return null}
+    const D=relFatDados(P.de,P.ate,P.base);const zeros=D.L.filter(x=>!x.v).length;
+    const fora=allMovs().filter(m=>entradaEmprest(m)&&m.status!=='Cancelado'&&String(m.data||'').slice(0,7)>=P.de&&String(m.data||'').slice(0,7)<=P.ate);const antes=P.de<REL_EMP.inicio;
+    box.innerHTML=`<div class="rf-prev"><table><thead><tr><th>Mês</th><th class="v">Lançamentos</th><th class="v">Valor</th></tr></thead><tbody>${D.L.map(x=>`<tr><td>${ymBR(x.m)}</td><td class="v muted">${x.n}</td><td class="v">${brl2(x.v)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td><td></td><td class="v">${brl2(D.tot)}</td></tr><tr><td>Média mensal</td><td></td><td class="v">${brl2(D.media)}</td></tr></tfoot></table></div>
+      ${antes?`<p class="hint" style="margin:6px 0 0;color:var(--destructive)">Atenção: o CNPJ começou em ${ymBR(REL_EMP.inicio).toLowerCase()}. Meses antes disso não são faturamento da empresa.</p>`:''}${fora.length?`<p class="hint" style="margin:6px 0 0">Ficaram de fora por serem empréstimo ou financiamento, não faturamento: ${fora.map(m=>`${esc(m.descricao)} em ${dBR(m.data)} (${brl2(m.valor)})`).join('; ')}.</p>`:''}${zeros?`<p class="hint" style="margin:6px 0 0">${zeros} mês(es) sem valor: confira se está tudo lançado antes de enviar.</p>`:''}`;
+    if(msg)msg.textContent=`${D.L.length} meses`;return D};
+  const guarda=()=>{const sv2={base:P.base,socio:P.socio.trim(),contador:P.contador.trim(),crc:P.crc.trim()};const o=cfg().relBanco||{};
+    if(JSON.stringify(o)!==JSON.stringify(sv2)){S._acao='Dados da declaração de faturamento';setCfg({relBanco:sv2})}};
+  dlg.oninput=dlg.onchange=e=>{const k=e.target.dataset.rf;if(!k)return;if(k==='base'&&!e.target.checked)return;P[k]=e.target.value;if(['de','ate','base'].includes(k))prev()};
+  dlg.onclick=e=>{
+    if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
+    const pp=e.target.closest('[data-rfp]');if(pp){const k=pp.dataset.rfp,y=+curYM.slice(0,4);
+      if(k==='ano'){P.de=`${y-1}-01`;P.ate=`${y-1}-12`}else if(k==='atual'){P.de=`${y}-01`;P.ate=curYM}else{P.de=ymAdd(curYM,-k);P.ate=ymAdd(curYM,-1)}
+      dlg.querySelector('[data-rf="de"]').value=P.de;dlg.querySelector('[data-rf="ate"]').value=P.ate;prev();return}
+    if(e.target.closest('[data-rfpdf]')){const D=prev();if(!D)return;guarda();
+      let el=document.getElementById('jmrel');if(!el){el=document.createElement('div');el.id='jmrel';document.body.appendChild(el)}
+      el.innerHTML=relFatTexto(P,D);document.body.classList.add('rel-print');
+      const fim=()=>{document.body.classList.remove('rel-print');el.innerHTML='';window.removeEventListener('afterprint',fim)};
+      window.addEventListener('afterprint',fim);const t=document.title;document.title=`Faturamento ${P.de} a ${P.ate} - JM Gestão`;
+      setTimeout(()=>{window.print();document.title=t;setTimeout(fim,1500)},50);return}
+    if(e.target.closest('[data-rfx]')){const D=prev();if(!D)return;guarda();
+      if(!window.XLSX){toast('O gerador de planilhas não carregou. Verifique a conexão e recarregue.');return}
+      const rows=[[REL_EMP.razao],['CNPJ '+REL_EMP.cnpj],[`Faturamento ${ymBR(P.de)} a ${ymBR(P.ate)} (${REL_BASES[P.base][0]})`],[],['Mês','Valor (R$)'],...D.L.map(x=>[ymBR(x.m),x.v]),[],['Total',D.tot],['Média mensal',D.media]];
+      const b=xlsxBlob([['Faturamento',rows]]),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=`Faturamento ${P.de} a ${P.ate} - JM Gestão.xlsx`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Planilha baixada.');return}
+  };
+  prev();dlg.showModal();
+}
+main.addEventListener('click',e=>{const b=e.target.closest('[data-act="relFat"]');if(!b)return;e.stopPropagation();openRelFat()},true);
+/* botão na tela Faturamento (só o dono vê a tela) */
+RENDER_DEPOIS.push(()=>{if(S.tab!=='fat'||EQUIPE)return;const acts=main.querySelector('.ph .acts');if(!acts||acts.querySelector('[data-act="relFat"]'))return;
+  const b=document.createElement('button');b.className='btn';b.dataset.act='relFat';b.innerHTML=`${ic('fat')}Faturamento para o banco`;acts.insertBefore(b,acts.querySelector('.btn.primary'))});
 
 /* ================= DESIGN 2027: menu agrupado, busca rápida (Ctrl+K) e botão Novo =================
    Só interface: usa as mesmas telas e funções de sempre, não grava nada por conta própria. */
