@@ -1868,10 +1868,10 @@ function vFluxo(){
 }
 
 /* ================= DRE ================= */
-const DRE_CATS={rb:'Receita bruta de serviços',rfin:'Receitas financeiras',imp:'Impostos sobre faturamento',custo:'Custos dos serviços prestados',desp:'Despesas operacionais',pl:'Pró-labore e retiradas',fin:'Despesas financeiras',dest:'Destinações (fora do resultado)'};
+const DRE_CATS={rb:'Receita bruta de serviços',rfin:'Receitas financeiras',nop:'Fora do resultado (empréstimos recebidos)',imp:'Impostos sobre faturamento',custo:'Custos dos serviços prestados',desp:'Despesas operacionais',pl:'Pró-labore e retiradas',fin:'Despesas financeiras',dest:'Destinações (fora do resultado)'};
 function defCat(tipo,g){
   const n=norm(g);
-  if(tipo==='Receita')return /rendiment|juros|aplica/.test(n)?'rfin':'rb';
+  if(tipo==='Receita')return /emprestimo|financiamento|aporte/.test(n)?'nop':/rendiment|juros|aplica/.test(n)?'rfin':'rb';
   if(/^impostos?$|simples|\biss\b|inss|\bdas\b|cofins|\bpis\b|irpj|csll/.test(n))return'imp';
   if(/custo certificado|guias clientes|comiss|parceria/.test(n))return'custo';
   if(/retirada|pro.?labore/.test(n))return'pl';
@@ -1938,7 +1938,7 @@ function vDre(){
   const classif=`<details class="panel noprint" style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">Classificação dos grupos na DRE</summary>
     <p class="hint">Defina onde cada grupo de lançamento entra. Distribuição de lucros e investimentos ficam fora do resultado por padrão.</p>
     <div class="tscroll"><table><thead><tr><th>Grupo</th><th class="l">Tipo</th><th class="l">Linha da DRE</th></tr></thead><tbody>
-    ${grupos.map(([t,g])=>`<tr><td>${esc(g)}</td><td class="l">${t}</td><td class="l"><select data-act="dreCat" data-t="${t}" data-g="${esc(g)}">${Object.entries(DRE_CATS).filter(([k])=>t==='Receita'?['rb','rfin'].includes(k):!['rb','rfin'].includes(k)).map(([k,n])=>`<option value="${k}"${catDe(t,g)===k?' selected':''}>${n}</option>`).join('')}</select></td></tr>`).join('')}
+    ${grupos.map(([t,g])=>`<tr><td>${esc(g)}</td><td class="l">${t}</td><td class="l"><select data-act="dreCat" data-t="${t}" data-g="${esc(g)}">${Object.entries(DRE_CATS).filter(([k])=>t==='Receita'?['rb','rfin','nop'].includes(k):!['rb','rfin','nop'].includes(k)).map(([k,n])=>`<option value="${k}"${catDe(t,g)===k?' selected':''}>${n}</option>`).join('')}</select></td></tr>`).join('')}
     </tbody></table></div></details>`;
   const m=S.dreM??(ano===nowY?nowM:11);
   const banner=!cfg().anoInicioDef&&temDadosAnt&&ano===nowY?`<div class="panel noprint" style="margin-bottom:16px;border-color:color-mix(in srgb,var(--warning) 50%,var(--border))"><h3>Os dados de ${ano-1} são comparáveis?</h3><p class="hint">Se a empresa começou em ${ano} e os lançamentos de ${ano-1} são da atividade anterior, a comparação com ${ano-1} distorce as variações. Você pode mudar isso depois em Backup e configurações.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="anoIni" data-v="${ano}">${ano} é o primeiro ano da empresa</button><button class="btn" data-act="anoIni" data-v="0">${ano-1} é comparável</button></div></div>`:'';
