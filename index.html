@@ -6617,7 +6617,7 @@ function robVConf(){
     <td class="l" data-l="Situação">${chip(x)}${x.mensagem?`<div class="muted" style="font-size:12px;max-width:360px">${esc(x.mensagem)}</div>`:''}${x.malha?`<div class="neg" style="font-size:12px">malha: ${esc(x.malha)}</div>`:''}</td>
     <td class="l" data-l="Declaração">${x.numero?`${esc(x.numero)}<div class="muted" style="font-size:12px">${x.transmissao?dtHora(x.transmissao):''}${x.retificada?' (retificada)':''}</div>`:'—'}</td>
     <td class="l" data-l="DAS">${x.dasPago===true?'<span class="chip ok" style="margin:0">pago</span>':x.dasPago===false?'<span class="chip fora" style="margin:0">em aberto</span>':'—'}</td>
-    <td class="l" data-l="No sistema">${f&&f.conf?'<span class="chip ok" style="margin:0">✓✓ conferida</span>':f?'feita, falta conferir':x.situacao==='transmitida'?'marca na próxima abertura':'—'}</td></tr>`}).join('')}
+    <td class="l" data-l="No sistema">${f&&f.conf?'<span class="chip ok" style="margin:0">✓✓ conferida</span>':f?'feita, falta recibo':x.situacao==='transmitida'?'marca na próxima abertura':'—'}</td></tr>`}).join('')}
   </tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nenhuma consulta de ${esc(ref)} ainda</h2><p>Marque os clientes do Simples abaixo e use "Consultar", ou espere a consulta automática.</p></div>`}
   <div class="panel" style="margin-top:16px"><h3>Clientes do Simples Nacional <small>${nMarc} marcado(s)</small></h3>
     <p class="hint">Cada cliente precisa ter dado procuração eletrônica no e-CAC para a JM Gestão (serviços do Simples Nacional). Sem ela, a consulta volta "sem acesso".</p>
@@ -7065,7 +7065,7 @@ function vHoje2Base(){
     ${ch('atr',`<b>${X.nAtr}</b> atrasada${X.nAtr===1?'':'s'}`,X.nAtr?'neg':'')}
     ${ch('hoje',`<b>${X.nHoje}</b> para hoje`)}
     ${ch('prox',`<b>${X.nProx}</b> em 7 dias`)}
-    ${ch('conf',`<b>${nConf}</b> a conferir`,nConf?'warn':'')}
+    ${nConf?ch('conf',`<b>${nConf}</b> sem recibo`,'warn'):''}
     ${EQUIPE?'':ch('cob',`<b>${brl(cobTot)}</b> a cobrar`,cobTot>0?'warn':'')}
     <button type="button" class="hchip" data-act="verConcl" data-d="${todayISO}"><b>${nConc}</b> concluída${nConc===1?'':'s'} hoje</button>
   </div>`;
@@ -7202,8 +7202,8 @@ function blocoConferir(L){
   L=L||aConferir();if(!L.length)return'';
   const g=new Map();for(const x of L){const a=g.get(x.o.t.nome)||[];a.push(x);g.set(x.o.t.nome,a)}
   const lim=addDays(todayISO,1),U=L.filter(x=>x.o.venc<=lim);
-  const urg=U.length?`<div class="panel" role="alert" style="border-left:4px solid var(--des);padding:10px 12px;margin:0 0 10px"><b class="neg">${U.length} feita(s) e ainda não conferida(s), com vencimento até amanhã</b><div class="m" style="font-size:12px">${U.slice(0,8).map(x=>esc(x.o.c.nome)+' ('+esc(x.o.t.nome)+', '+dBR(x.o.venc)+')').join('; ')}${U.length>8?` e mais ${U.length-8}`:''}</div><button class="btn small primary" data-act="obgConfGrupo" data-keys="${esc(U.map(x=>x.y+'§'+x.k).join('¦'))}" style="margin-top:6px">Conferir estas ${U.length}</button></div>`:'';
-  return urg+`<h4 style="color:var(--warning)">A conferir (${L.length}) <button class="btn small" data-act="confTodas" style="margin-left:8px">Conferir todas</button></h4>
+  const urg=U.length?`<div class="panel" role="alert" style="border-left:4px solid var(--des);padding:10px 12px;margin:0 0 10px"><b class="neg">${U.length} feita(s) sem recibo ou guia, com vencimento até amanhã</b><div class="m" style="font-size:12px">${U.slice(0,8).map(x=>esc(x.o.c.nome)+' ('+esc(x.o.t.nome)+', '+dBR(x.o.venc)+')').join('; ')}${U.length>8?` e mais ${U.length-8}`:''}</div><button class="btn small primary" data-act="obgConfGrupo" data-keys="${esc(U.map(x=>x.y+'§'+x.k).join('¦'))}" style="margin-top:6px">Conferir estas ${U.length}</button></div>`:'';
+  return urg+`<h4 style="color:var(--warning)">Feitas sem recibo (${L.length}) <button class="btn small" data-act="confTodas" style="margin-left:8px">Informar todos</button></h4>
     <ul class="list">${[...g.entries()].map(([n,l])=>`<li><div class="grow"><div class="t">${esc(n)} <span class="muted">${l.length} cliente${l.length>1?'s':''}</span></div><div class="m">${l.slice(0,6).map(x=>esc(x.o.c.nome)).join(', ')}${l.length>6?` e mais ${l.length-6}`:''}</div></div><button class="btn small" data-act="obgConfGrupo" data-keys="${esc(l.map(x=>x.y+'§'+x.k).join('¦'))}">Conferir ${l.length}</button></li>`).join('')}</ul>`;
 }
 {HOJE_POS.push(function(h0){let h=h0;const AC=aConferir(),n=AC.length;
@@ -7345,7 +7345,7 @@ function faixaRiscos(){
   const it=(cor,tit,txt,act,alvo)=>`<button class="risco ${cor}" data-act="${act}" data-alvo="${alvo}"><b>${tit}</b><span>${txt}</span></button>`;
   return `<div class="riscos" aria-label="Riscos de hoje">
     ${it(atr?'d':'a',atr?`${atr} atrasada${atr===1?'':'s'}`:'Nada em atraso',atr?[leg?`${leg} obrigaç${leg===1?'ão':'ões'} com multa`:'',tar?`${tar} tarefa${tar===1?'':'s'}`:'',pg?`${pg} conta${pg===1?'':'s'} a pagar`:''].filter(Boolean).join(', ')+(hoje?`; ${hoje} para hoje`:''):(hoje?`${hoje} para hoje`:'obrigações, tarefas e contas'),'rkIr','hoje')}
-    ${it(urg?'d':conf?'w':'a',conf?`${conf} a conferir`:'Tudo conferido',urg?`${urg} vence(m) até amanhã`:'segunda checagem das entregas','rkIr','hoje')}
+    ${it(urg?'d':conf?'w':'a',conf?`${conf} sem recibo`:'Recibos em dia',urg?`${urg} vence(m) até amanhã`:'recibo ou guia das entregas','rkIr','hoje')}
     ${it(inad+sem>0?'w':'a',`Inadimplência ${nowY}: ${brl(inad+sem)}`,`${brl(inad)} em atraso, ${brl(sem)} sem lançamento`,'rkIr','inad')}
     ${(()=>{const b=backupInfo();return it(!b.u||b.d>7?'d':b.d>1?'w':'a',b.u?`Backup: ${dBR(b.u)}`:'Nenhum backup',b.u?(b.d===0?'feito hoje':b.d===1?'feito ontem':`há ${b.d} dias`)+(b.drive?`; Drive ${dBR(b.drive)}`:'')+(b.download?`; arquivo ${dBR(b.download)}`:''):'faça o primeiro em Backup e configurações','rkIr','cfgp')})()}
   </div>`;
@@ -7365,6 +7365,75 @@ if(!EQUIPE){
     if(b.dataset.alvo==='inad'){S.tab='clientes';S.cView='inad'}else if(b.dataset.alvo==='cfgp')S.tab='cfgp';else S.tab='hoje';savePrefs();render();window.scrollTo(0,0)});
 }
 
+
+
+/* ================= RECIBO NA CONCLUSÃO (dez/2026): obrigação com multa só fica feita com o nº do recibo ou da guia =================
+   Substitui a etapa separada "Conferir". Grava no mesmo registro: feitos[k] = {em, ts, por, rec, conf:{em, ts, por, auto:'conclusao'}}.
+   O conf é mantido para o robô de conferência (confOk) e para os selos continuarem iguais. Rotinas internas (sem multa) seguem sem recibo. */
+const exigeRecibo=k=>{const t=tplDaChave(k);return !!t&&!obgRotina(t)};
+/* "pendente de recibo": feita (a partir da data de corte) sem recibo e sem conferência */
+precisaConf=function(y,k){const f=feito(+y,k);if(!f||!f.em||f.conf||String(f.rec||'').trim())return false;return exigeRecibo(k)&&f.em>=CONF_DESDE()};
+aConferir=function(){
+  const out=[];const desde=CONF_DESDE();
+  for(const [y,doc] of Object.entries(S.obg||{}))for(const [k,f] of Object.entries(doc.feitos||{})){
+    if(!f||!f.em||f.conf||String(f.rec||'').trim()||f.em<desde)continue;if(!exigeRecibo(k))continue;const o=oDaChave(k);if(o)out.push({y,k,o,f})}
+  return out.sort((a,b)=>a.o.t.nome.localeCompare(b.o.t.nome)||a.o.c.nome.localeCompare(b.o.c.nome,'pt-BR'));
+};
+/* janela única: concluir (marca feita) ou só informar o recibo de uma já feita */
+function openRecibo(itens,modo){
+  const L=itens.map(x=>({...x,o:x.o||oDaChave(x.k)})).filter(x=>x.o);
+  const semMulta=modo==='concluir'?(itens.semMulta||[]):[];
+  if(!L.length){toast('Nada para registrar');return}
+  const um=L.length===1,o=L[0].o;const D={obs:'',rec:L.map(x=>(feito(+x.y,x.k)||{}).rec||'')};
+  const pode=()=>D.rec.every(r=>String(r).trim());
+  const tit=modo==='concluir'?(um?'Concluir '+esc(o.t.nome):'Concluir '+(L.length+semMulta.length)+' obrigações'):(um?'Recibo de '+esc(o.t.nome):'Recibo de '+L.length+' obrigações');
+  dlg.innerHTML=`<div class="dhead"><div><h3>${tit}</h3><div class="muted" style="font-size:13px">Obrigação com multa: informe o número do recibo ou da guia para concluir${modo==='concluir'&&diaFeito()!==todayISO?`. Feita em ${dBR(diaFeito())}`:''}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  <div class="dbody">
+    <ul class="list" style="max-height:360px;overflow:auto">${L.map((x,i)=>`<li style="flex-wrap:wrap;gap:8px"><div class="grow" style="min-width:190px"><div class="t">${esc(x.o.c.nome)}</div><div class="m">${esc(x.o.t.nome)}, competência ${x.o.comp.includes('-')?mesAno(x.o.comp):esc(x.o.comp)}; vence ${dBR(x.o.venc)}</div></div>
+      <input type="text" data-rcrec="${i}" value="${esc(D.rec[i])}" placeholder="Nº do recibo ou da guia" aria-label="Recibo ou guia de ${esc(x.o.t.nome)}, ${esc(x.o.c.nome)}" style="width:220px;max-width:100%" autocomplete="off"></li>`).join('')}</ul>
+    ${semMulta.length?`<p class="hint" style="margin:8px 0 0">Mais ${semMulta.length} rotina(s) sem multa ser${semMulta.length===1?'á':'ão'} concluída(s) junto, sem recibo.</p>`:''}
+    <label class="fl" style="margin-top:12px">Observação (opcional)<input type="text" data-rc="obs" placeholder="Ex.: guia enviada ao cliente por WhatsApp"></label>
+    <p class="hint" data-rcmsg style="margin:8px 0 0"></p>
+  </div>
+  <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-rcsave disabled>${ic('check')}${modo==='concluir'?'Concluir':'Salvar recibo'}</button></span></div>`;
+  const upd=()=>{const b=dlg.querySelector('[data-rcsave]');if(b)b.disabled=!pode();const falta=D.rec.filter(r=>!String(r).trim()).length;const m=dlg.querySelector('[data-rcmsg]');if(m)m.textContent=falta?(um?'Falta o número do recibo ou da guia.':`Falta o número em ${falta} obrigação(ões).`):''};
+  dlg.oninput=dlg.onchange=e=>{const t=e.target;if(t.dataset.rcrec!=null){D.rec[+t.dataset.rcrec]=t.value}else if(t.dataset.rc)D[t.dataset.rc]=t.value;upd()};
+  dlg.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('input[data-rcrec],input[data-rc]')){e.preventDefault();const ins=[...dlg.querySelectorAll('input[data-rcrec]')];const i=ins.indexOf(e.target);if(i>=0&&i<ins.length-1)ins[i+1].focus();else dlg.querySelector('[data-rcsave]')?.click()}};
+  dlg.onclick=e=>{
+    if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
+    if(!e.target.closest('[data-rcsave]')||!pode())return;
+    const ys=new Set(),ts=new Date().toISOString(),obs=String(D.obs).trim();
+    S._acao=modo==='concluir'?(um&&!semMulta.length?`Concluída com recibo: ${o.t.nome}, ${o.c.nome}`:`${L.length+semMulta.length} obrigação(ões) concluída(s)`):(um?`Recibo: ${o.t.nome}, ${o.c.nome}`:`Recibo de ${L.length} obrigações`);
+    L.forEach((x,i)=>{if(modo==='concluir'&&!feito(+x.y,x.k))marcaObg(x.y,x.k,true);const f=obgDoc(x.y).feitos[x.k];if(!f||!f.em)return;
+      f.rec=String(D.rec[i]).trim();f.conf={em:todayISO,ts,...quemFez(),auto:'conclusao',...(obs?{obs}:{})};ys.add(x.y)});
+    semMulta.forEach(([y,k])=>{if(!feito(+y,k)){marcaObg(y,k,true);ys.add(y)}});
+    ys.forEach(y=>salvar('obrigacoes',y));dlg.close();render();
+    toast(modo==='concluir'?(L.length+semMulta.length===1?'Concluída.':`${L.length+semMulta.length} obrigações concluídas.`):'Recibo salvo.')};
+  upd();dlg.showModal();setTimeout(()=>dlg.querySelector('input[data-rcrec]')?.focus(),30);
+}
+/* a antiga janela "Conferir" vira "Informar recibo" */
+openConf=function(itens){openRecibo(itens,'recibo')};
+/* intercepta os pontos que marcam obrigação como feita */
+function separaRecibo(pares){const c=[],s=[];pares.forEach(([y,k])=>{if(feito(+y,k)||excluida(+y,k))return;(exigeRecibo(k)?c:s).push([y,k])});return{c,s}}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act="obgTog"],[data-act="obgGrupo"],[data-act="obgTodos"]');if(!b||b.disabled)return;
+  const a=b.dataset.act;let pares;
+  if(a==='obgTog'){const y=b.dataset.y,k=b.dataset.k;if(feito(+y,k)||excluida(+y,k)||!exigeRecibo(k))return;pares=[[y,k]]}
+  else if(a==='obgGrupo')pares=b.dataset.keys.split('¦').map(x=>x.split('§'));
+  else{const [y,mo]=(S.oym||curYM).split('-').map(Number);let os=obrigacoesDoMes(y,mo-1);if(S.oTpl)os=os.filter(o=>o.t.id===S.oTpl);if(S.oSt)os=os.filter(o=>obgStatus(o)===S.oSt);if(S.oBusca){const q=norm(S.oBusca);os=os.filter(o=>norm(o.c.nome).includes(q))}
+    os=os.filter(o=>obgStatus(o)!=='feito'&&obgStatus(o)!=='excluida');pares=os.map(o=>[o.venc.slice(0,4),o.key])}
+  const {c,s}=separaRecibo(pares);if(!c.length)return; /* nada com multa: segue o fluxo de sempre */
+  e.preventDefault();e.stopImmediatePropagation();
+  const it=c.map(([y,k])=>({y,k}));it.semMulta=s;openRecibo(it,'concluir');
+},true);
+/* selo da obrigação concluída com recibo; clique abre para corrigir o número */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act="obgDesconf"]');if(!b)return;const f=feito(+b.dataset.y,b.dataset.k);if(!f||!f.conf||f.conf.auto!=='conclusao')return;
+  e.preventDefault();e.stopImmediatePropagation();openRecibo([{y:b.dataset.y,k:b.dataset.k}],'recibo')},true);
+RENDER_DEPOIS.push(()=>{try{main.querySelectorAll('button.st.confok[data-act="obgDesconf"]').forEach(b=>{if(b.dataset.rcd)return;b.dataset.rcd='1';const f=feito(+b.dataset.y,b.dataset.k);
+  if(f&&f.conf&&f.conf.auto==='conclusao'){b.textContent='✓ Recibo';b.title=`Recibo/guia ${f.rec||''}${nomePor(f.conf.por)?', por '+nomePor(f.conf.por):''}, em ${dBR(f.conf.em)}${f.conf.obs?': '+f.conf.obs:''}. Clique para corrigir o número.`}});
+  main.querySelectorAll('button.st.conf[data-act="obgConf"]').forEach(b=>{if(b.dataset.rcd)return;b.dataset.rcd='1';b.textContent='Falta recibo';b.title='Feita sem o número do recibo ou da guia. Clique para informar.'});
+  main.querySelectorAll('[data-act="obgConfGrupo"]').forEach(b=>{if(b.dataset.rcd)return;b.dataset.rcd='1';b.textContent=b.textContent.replace(/Conferir/,'Informar recibo:')});
+  main.querySelectorAll('[data-act="confTodas"]').forEach(b=>{b.textContent='Informar todos'})}catch(err){console.error(err)}});
 
 /* ================= LAYOUT 2027 (dez/2026): padrões de tela =================
    Só interface. Menu "Mais" nas ações do topo, filtros recolhíveis no celular, cartões que não estouram,
