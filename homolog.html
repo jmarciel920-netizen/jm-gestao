@@ -7836,9 +7836,9 @@ RENDER_DEPOIS.push(()=>{if(S.tqSelOn&&!(S.tab==='hoje'&&S.hAba==='tar')){S.tqSel
 `;document.head.appendChild(st)})();
 
 const REL_EMP={razao:'JM GESTÃO CONTÁBIL E PERÍCIAS LTDA',cnpj:'64.211.255/0001-86',cidade:'Ivinhema/MS',inicio:'2026-01'};
-const REL_BASES={comp:['Faturado por competência','Serviços prestados no mês, com ou sem nota (vencimento no mês).'],
-  nf:['Só serviços com NFS-e emitida','Bate com as notas fiscais; serviços sem nota ficam de fora.'],
-  rec:['Recebido no mês (caixa)','Valores pagos pelos clientes, pela data do pagamento.']};
+const REL_BASES={rec:['Recebido no mês (caixa)','Valores pagos pelos clientes, pela data do pagamento. É o padrão.'],
+  comp:['Faturado por competência','Serviços prestados no mês, com ou sem nota (vencimento no mês).'],
+  nf:['Só serviços com NFS-e emitida','Bate com as notas fiscais; serviços sem nota ficam de fora.']};
 const ymAdd=(ym,n)=>addMonths(ym+'-01',n).slice(0,7);
 const ymBR=ym=>`${MESES_L[+ym.slice(5,7)-1]}/${ym.slice(0,4)}`;
 function relFatDados(de,ate,base){
@@ -7885,7 +7885,7 @@ function extensoBRL(v){
 function openRelFat(){
   if(EQUIPE)return;
   const sv=cfg().relBanco||{};
-  const P={de:[ymAdd(curYM,-12),REL_EMP.inicio].sort()[1],ate:ymAdd(curYM,-1),base:sv.base||'comp',socio:sv.socio||'',contador:sv.contador||'',crc:sv.crc||'MS-015831/O-0'};
+  const P={de:[ymAdd(curYM,-12),REL_EMP.inicio].sort()[1],ate:ymAdd(curYM,-1),base:sv.base2||'rec',socio:sv.socio||'',contador:sv.contador||'',crc:sv.crc||'MS-015831/O-0'};
   dlg.classList.add('rf-dlg');dlg.addEventListener('close',()=>dlg.classList.remove('rf-dlg'),{once:true});
   dlg.innerHTML=`<div class="dhead"><div><h3>Faturamento para o banco</h3><div class="muted" style="font-size:13px">Declaração mês a mês para pedido de crédito, cadastro ou financiamento</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
   <div class="dbody"><div class="fgrid">
@@ -7909,7 +7909,7 @@ function openRelFat(){
       <tfoot><tr><td>Total</td><td></td><td class="v">${brl2(D.tot)}</td></tr><tr><td>Média mensal</td><td></td><td class="v">${brl2(D.media)}</td></tr></tfoot></table></div>
       ${antes?`<p class="hint" style="margin:6px 0 0;color:var(--destructive)">Atenção: o CNPJ começou em ${ymBR(REL_EMP.inicio).toLowerCase()}. Meses antes disso não são faturamento da empresa.</p>`:''}${fora.length?`<p class="hint" style="margin:6px 0 0">Ficaram de fora por serem empréstimo ou financiamento, não faturamento: ${fora.map(m=>`${esc(m.descricao)} em ${dBR(m.data)} (${brl2(m.valor)})`).join('; ')}.</p>`:''}${zeros?`<p class="hint" style="margin:6px 0 0">${zeros} mês(es) sem valor: confira se está tudo lançado antes de enviar.</p>`:''}`;
     if(msg)msg.textContent=`${D.L.length} meses`;return D};
-  const guarda=()=>{const sv2={base:P.base,socio:P.socio.trim(),contador:P.contador.trim(),crc:P.crc.trim()};const o=cfg().relBanco||{};
+  const guarda=()=>{const sv2={base2:P.base,socio:P.socio.trim(),contador:P.contador.trim(),crc:P.crc.trim()};const o=cfg().relBanco||{};
     if(JSON.stringify(o)!==JSON.stringify(sv2)){S._acao='Dados da declaração de faturamento';setCfg({relBanco:sv2})}};
   dlg.oninput=dlg.onchange=e=>{const k=e.target.dataset.rf;if(!k)return;if(k==='base'&&!e.target.checked)return;P[k]=e.target.value;if(['de','ate','base'].includes(k))prev()};
   dlg.onclick=e=>{
