@@ -3296,13 +3296,15 @@ function vFat(){
   </div>
   <section class="kpis">
     ${stat(`Faturado em ${MESES[mo-1]}`,brl(T(all)),`${all.length} serviços, ${new Set(all.map(m=>clienteDe(m)||normDesc(m.descricao))).size} clientes`,'fat','p')}
-    ${stat('Já recebido',brl(T(all.filter(m=>m.status==='Pago'))),T(all)?pct(T(all.filter(m=>m.status==='Pago'))/T(all))+' do faturado':'','dollar','a')}
+    ${(()=>{const cx=allMovs().filter(m=>fatRec(m)&&m.status==='Pago'&&dCaixa(m).startsWith(ym)),antes=all.filter(m=>m.status==='Pago'&&dCaixa(m).slice(0,7)<ym),depois=cx.filter(m=>!m.data.startsWith(ym));
+      const sub=[antes.length?`${brl(T(antes))} deste mês já recebido antes`:'',depois.length?`inclui ${brl(T(depois))} de outros meses`:''].filter(Boolean).join('; ')||(T(all)?pct(T(all.filter(m=>m.status==='Pago'&&dCaixa(m).startsWith(ym)))/T(all))+' do faturado':'');
+      return stat(`Recebido em ${MESES[mo-1]}`,brl(T(cx)),sub,'dollar','a')})()}
     ${stat('NFS-e emitidas',`${all.length-semNf.length} de ${all.length}`,semNf.length?`${brl(T(semNf))} ainda sem nota`:'todas emitidas','check',semNf.length?'w':'a')}
     ${stat('Ticket médio',all.length?brl(T(all)/all.length):'—','por serviço prestado','percent','i')}
   </section>
   ${ms.length?`<div class="tscroll"><table class="cards"><thead><tr><th>Cliente</th><th class="l">Serviço</th><th>Valor</th><th>Financeiro</th><th class="l">NFS-e</th></tr></thead><tbody>
   ${ms.map(m=>{const c=cliById(clienteDe(m));return `<tr><td data-l="Cliente"><span class="lname">${esc(m.descricao)}</span>${c&&normDesc(c.nome)!==normDesc(m.descricao)?`<div class="muted" style="font-size:12px">${esc(c.nome)}</div>`:''}</td>
-    <td class="l muted" data-l="Serviço">${esc(m.grupo)}</td><td class="vr" data-l="Valor">${brl2(m.valor)}</td><td data-l="Financeiro">${stBtn(m)}</td>
+    <td class="l muted" data-l="Serviço">${esc(m.grupo)}</td><td class="vr" data-l="Valor">${brl2(m.valor)}</td><td data-l="Financeiro">${stBtn(m)}${m.status==='Pago'&&!dCaixa(m).startsWith(ym)?`<div class="muted" style="font-size:12px">em ${dBR(dCaixa(m))}</div>`:''}</td>
     <td class="l" data-l="NFS-e"><input class="cell" style="width:110px;text-align:left" data-act="nfNum" data-id="${esc(m.id)}" value="${esc(m.nf||'')}" placeholder="nº da nota" aria-label="Número da NFS-e de ${esc(m.descricao)}">${m.nf&&m.nf_data?`<div class="muted" style="font-size:12px">em ${dBR(m.nf_data)}</div>`:''}</td></tr>`}).join('')}
   </tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nenhum serviço faturado com esses filtros</h2><p>O faturamento reúne as receitas de serviços pelo mês de competência (vencimento). Gere os honorários do mês ou lance um serviço prestado.</p></div>`}
   <p class="hint" style="margin-top:10px">Digite o número da NFS-e ao emitir. A data de emissão fica registrada, e a nota não se perde ao reimportar do Minhas Finanças.</p>`;
