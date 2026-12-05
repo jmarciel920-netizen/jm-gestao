@@ -3960,16 +3960,16 @@ function openConcluidas(d){
         return `<li style="flex-wrap:wrap"><input type="checkbox" data-csel="${esc(id)}" data-g="${gi}" aria-label="Selecionar ${esc(o?o.c.nome:x.k)}">
         <div class="grow" style="min-width:200px"><div class="t">${esc(o?o.c.nome:x.k)}</div>
         <div class="m">${o?`${esc(o.reg||o.c.regime||'')}, competência ${o.comp.includes('-')?mesAno(o.comp):o.comp}, vence ${dBR(o.venc)}`:'obrigação removida da configuração'}${x.f.ts?`. Marcada ${quem?'por '+esc(quem)+' ':''}às ${hora(x.f.ts)}`:''}</div></div>
-        ${campo(id,x.f.em,true,(o?o.t.nome+' de '+o.c.nome:x.k))}</li>`}).join('')}</ul></div>`).join('');
+        ${campo(id,x.f.em,true,(o?o.t.nome+' de '+o.c.nome:x.k))}<button class="btn small" data-creab="${esc(id)}" title="Desfazer a conclusão: volta a ficar pendente">Reabrir</button></li>`}).join('')}</ul></div>`).join('');
     const blocoT=C.ts.map(t=>{const c=t.cliente_id?cliById(t.cliente_id):null,id='t§'+t.id,quem=nomeP(t.feito_por);
       return `<li style="flex-wrap:wrap"><input type="checkbox" data-csel="${esc(id)}"${podeTar?'':' disabled'} aria-label="Selecionar ${esc(t.titulo)}">
       <div class="grow" style="min-width:200px"><div class="t">${esc(t.titulo)}</div><div class="m">${c?esc(c.nome)+', ':''}prevista para ${dBR(t.data)}${t.obs?', '+esc(t.obs):''}${quem?`. Concluída por ${esc(quem)}`:''}</div></div>
-      ${campo(id,t.feito_em,podeTar,t.titulo)}</li>`}).join('');
+      ${campo(id,t.feito_em,podeTar,t.titulo)}${podeTar?`<button class="btn small" data-creab="${esc(id)}" title="Desfazer a conclusão">Reabrir</button>`:''}</li>`}).join('');
     dlg.innerHTML=`<div class="dhead"><div><h3 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Concluídas em <input type="date" data-cdia value="${d}" max="${todayISO}" aria-label="Dia da conclusão" style="font-size:16px"></h3><div class="muted" style="font-size:13px">${C.os.length} obrigação(ões) e ${C.ts.length} tarefa(s) marcadas como feitas neste dia. Se alguma foi feita antes, ajuste a data de conclusão.</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
     <div class="dbody">
       <div class="panel" style="padding:10px 12px;margin-bottom:6px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
         <label style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--fg)"><input type="checkbox" data-call> Selecionar todas</label>
-        <button class="btn small primary" data-cprev>Usar o vencimento ou a data prevista nas selecionadas</button>
+        <button class="btn small primary" data-cprev style="white-space:normal;text-align:left;height:auto;max-width:100%">Usar o vencimento ou a data prevista nas selecionadas</button>
         <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span style="font-size:13px">ou mudar para</span><input type="date" data-clote max="${todayISO}" aria-label="Nova data de conclusão das selecionadas"><button class="btn small" data-capl>Aplicar nas selecionadas</button></span>
         <span class="muted" style="font-size:12px">Ex.: DCTFWeb que vencia em 15/10 e foi entregue no prazo passa a constar como feita em 15/10.</span>
       </div>
@@ -3996,6 +3996,10 @@ function openConcluidas(d){
   };
   dlg.onclick=e=>{
     if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
+    const rb=e.target.closest('[data-creab]');if(rb){const [tp,a,b]=rb.dataset.creab.split('§');
+      if(tp==='o'){const o=oDaChave(b);S._acao=`Conclusão desfeita: ${o?o.t.nome+', '+o.c.nome:b}`;marcaObg(a,b,false);salvar('obrigacoes',a);toast(`Reaberta${o?': '+o.t.nome+', '+o.c.nome:''}.`)}
+      else{const t=tarefas().find(x=>x.id===a);if(!t||!PODE_TAR)return;S._acao=`Tarefa reaberta: ${t.titulo}`;reabrirTar(t);saveTar();toast('Tarefa reaberta.')}
+      render();draw();return}
     if(e.target.closest('[data-capl]')){
       const nova=dlg.querySelector('[data-clote]').value;if(!nova){toast('Escolha a nova data de conclusão');return}
       if(nova>todayISO){toast('A data de conclusão não pode ser depois de hoje');return}
