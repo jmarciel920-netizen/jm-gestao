@@ -6471,6 +6471,10 @@ function robVCad(){
   </div>`}
 
 /* ---------- DAS MEI (Integra Contador): o agente gera, a página mostra e entrega ---------- */
+/* guia enviada ao cliente: marcação do dono, guardada à parte (robos/dasenv_AAAA-MM) para o agente não sobrescrever */
+const dasEnv=ref=>(S.rob['dasenv_'+refIso(ref)]||{}).itens||{};
+function dasEnvMarcar(ref,cnpj,on){const k='dasenv_'+refIso(ref),d={itens:{...((S.rob[k]||{}).itens||{})}};
+  if(on)d.itens[cnpj]={em:todayISO,...quemFez()};else delete d.itens[cnpj];S._acao=`DAS ${ref}: guia ${on?'enviada':'desmarcada'}`;salvarRob(k,d)}
 const robDasRefs=()=>Object.keys(S.rob).filter(k=>/^das_\d{4}-\d{2}$/.test(k)).map(k=>isoRef(k.slice(4))).sort((a,b)=>refIso(b).localeCompare(refIso(a)));
 const robEhMei=c=>/MEI/i.test(String(c.regime||''))||/MEI/i.test(String(c.natureza||''));
 function robVDas(){
@@ -6494,12 +6498,12 @@ function robVDas(){
     <label class="fl">Hora<input type="time" data-rcfg="dasHora" value="${esc(C.dasHora||'08:00')}"></label></div>
     ${a?.proximo?.das&&nDas?`<p class="hint" style="margin:8px 0 0">Próxima geração: ${esc(a.proximo.das)}</p>`:''}</div></div>
   <div class="bar-tools" style="margin-top:4px"><label>Mês <select data-act="robDasRef">${(refs.length?refs:[ref]).map(r=>`<option${r===ref?' selected':''}>${r}</option>`).join('')}</select></label></div>
-  ${d?`<div class="sumline"><span><b>${ger.length}</b> DAS gerado(s)</span><span>Total: <b>${brl2(tot)}</b></span>${itens.length-ger.length?`<span><b>${itens.length-ger.length}</b> com aviso ou erro</span>`:''}<span>Atualizado ${dtHora(d.atualizado)}</span></div>
-  <div class="tscroll"><table class="cards"><thead><tr><th class="l">Cliente</th><th class="l">Situação</th><th>Vencimento</th><th>Total</th><th class="l">Guia</th></tr></thead><tbody>
-  ${itens.map(x=>{const c=cliById(x.clienteId);return `<tr><td><span class="lname">${esc(x.nome||c?.nome||x.cnpj)}</span><div class="muted" style="font-size:12px">${esc(fmtDoc(x.cnpj))}</div></td>
+  ${d?`<div class="sumline"><span><b>${ger.length}</b> DAS gerado(s)</span><span><b>${ger.filter(x=>dasEnv(ref)[x.cnpj]).length}</b> de ${ger.length} enviada(s) ao cliente</span><span>Total: <b>${brl2(tot)}</b></span>${itens.length-ger.length?`<span><b>${itens.length-ger.length}</b> com aviso ou erro</span>`:''}<span>Atualizado ${dtHora(d.atualizado)}</span></div>
+  <div class="tscroll"><table class="cards"><thead><tr><th class="l">Cliente</th><th class="l">Situação</th><th>Vencimento</th><th>Total</th><th class="l">Guia</th><th>Enviada</th></tr></thead><tbody>
+  ${itens.map(x=>{const c=cliById(x.clienteId),ev=dasEnv(ref)[x.cnpj];return `<tr><td><span class="lname">${esc(x.nome||c?.nome||x.cnpj)}</span><div class="muted" style="font-size:12px">${esc(fmtDoc(x.cnpj))}</div></td>
     <td class="l" data-l="Situação">${chip(x)}${x.mensagem?`<div class="muted" style="font-size:12px;max-width:380px">${esc(x.mensagem)}</div>`:''}</td>
     <td data-l="Vencimento">${esc(x.vencimento||'—')}</td><td data-l="Total">${x.total!=null?`<b>${brl2(+x.total)}</b>${(+x.multa||0)+(+x.juros||0)>0?`<div class="muted" style="font-size:12px">multa+juros ${brl2((+x.multa||0)+(+x.juros||0))}</div>`:''}`:'—'}</td>
-    <td class="l" data-l="Guia">${x.pdf?`<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="robDasPdf" data-cnpj="${esc(x.cnpj)}" data-ref="${esc(ref)}" data-nome="${esc(x.nome||'')}">PDF</button>${c&&dig(c.telefone).length>=10?`<button class="btn small" data-act="robDasZap" data-id="${esc(c.id)}" data-cnpj="${esc(x.cnpj)}" data-ref="${esc(ref)}" data-total="${esc(x.total)}" data-venc="${esc(x.vencimento||'')}">WhatsApp</button>`:''}</span>`:'—'}</td></tr>`}).join('')}
+    <td class="l" data-l="Guia">${x.pdf?`<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="robDasPdf" data-cnpj="${esc(x.cnpj)}" data-ref="${esc(ref)}" data-nome="${esc(x.nome||'')}">PDF</button>${c&&dig(c.telefone).length>=10?`<button class="btn small" data-act="robDasZap" data-id="${esc(c.id)}" data-cnpj="${esc(x.cnpj)}" data-ref="${esc(ref)}" data-total="${esc(x.total)}" data-venc="${esc(x.vencimento||'')}">WhatsApp</button>`:''}</span>`:'—'}</td><td data-l="Enviada"><label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-dasenv="${esc(x.cnpj)}" data-ref="${esc(ref)}"${ev?' checked':''} aria-label="Guia enviada a ${esc(x.nome||c?.nome||x.cnpj)}">${ev?`<span class="muted" style="font-size:12px">${dBR(ev.em).slice(0,5)}</span>`:''}</label></td></tr>`}).join('')}
   </tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nenhum DAS de ${esc(ref)} ainda</h2><p>Marque os MEI abaixo e use "Gerar", ou espere a geração automática.</p></div>`}
   <div class="panel" style="margin-top:16px"><h3>Clientes MEI <small>${nDas} marcado(s)</small></h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn small" data-act="robDasTodos">Marcar todos os MEI ativos</button></div>
@@ -6537,13 +6541,14 @@ main.addEventListener('click',async e=>{if(S.tab!=='robos'||S.robV!=='das')retur
   else if(a==='robDasZap'){const c=cliById(b.dataset.id);if(!c)return;try{await robDasBaixar(b.dataset.cnpj,b.dataset.ref,c.nome)}catch(err){}
     const tel=dig(c.telefone),num=tel.length<=11?'55'+tel:tel;const nome=String(c.nome||'').split(' ')[0];
     const txt=`Olá, ${nome}! Segue o DAS do MEI referente a ${b.dataset.ref}, no valor de ${brl2(+b.dataset.total||0)}${b.dataset.venc?`, com vencimento em ${b.dataset.venc}`:''}. O PDF está em anexo. Qualquer dúvida, estou à disposição. — JM Gestão`;
-    window.open(`https://wa.me/${num}?text=${encodeURIComponent(txt)}`,'_blank');toast('PDF baixado: anexe no WhatsApp que abriu')}
+    window.open(`https://wa.me/${num}?text=${encodeURIComponent(txt)}`,'_blank');if(!dasEnv(b.dataset.ref)[b.dataset.cnpj]){dasEnvMarcar(b.dataset.ref,b.dataset.cnpj,true);render()}toast('PDF baixado: anexe no WhatsApp que abriu. Marcada como enviada.')}
   else if(a==='robDasTodos'){const C=robCfg(),cl={...C.clientes};let n=0;
     for(const c of clientes().filter(c=>c.status==='Ativo'&&robEhMei(c)&&dig(c.cpf_cnpj).length===14)){if(cl[c.id]?.das)continue;cl[c.id]={...(cl[c.id]||{}),das:true,nome:c.nome||'',cnpj:dig(c.cpf_cnpj),ie:dig(c.insc_estadual)};n++}
     salvarRob('config',{...C,clientes:cl});toast(`${n} MEI marcado(s)`);render()}
 });
 main.addEventListener('change',e=>{if(S.tab!=='robos'||S.robV!=='das')return;const t=e.target;
-  if(t.dataset.act==='robDasRef'){S.robDasRef=t.value;render()}});
+  if(t.dataset.act==='robDasRef'){S.robDasRef=t.value;render()}
+  if(t.dataset.dasenv){dasEnvMarcar(t.dataset.ref,t.dataset.dasenv,t.checked);render()}});
 main.addEventListener('click',async e=>{if(S.tab!=='robos')return;const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
   if(a==='robV'){S.robV=b.dataset.v;render()}
   else if(a==='robIcms'){const r=(document.getElementById('robRef')?.value||'').trim();if(!/^(0[1-9]|1[0-2])\/\d{4}$/.test(r)){toast('Referência no formato mm/aaaa');return}S.robRef=r;robPedir('icms',{ref:r})}
