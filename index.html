@@ -5848,7 +5848,7 @@ function rentabilidade(ini,fim){
   const R=new Map();const get=id=>{let x=R.get(id);if(!x){x={c:cliById(id),rec:0,min:0,nO:0,nT:0,tSem:0};R.set(id,x)}return x};
   for(const m of allMovs()){if(m.tipo!=='Receita'||m.status!=='Pago')continue;const cid=clienteDe(m);if(!cid)continue;const d=dCaixa(m);if(d<ini||d>fim)continue;get(cid).rec+=+m.valor||0}
   const tpl=new Map(obrTpl().map(t=>[t.id,t]));
-  for(const doc of Object.values(S.obg||{}))for(const [k,f] of Object.entries(doc.feitos||{})){if(!f||!f.em||f.em<ini||f.em>fim)continue;const [cid,tid]=k.split('|');if(!cliById(cid))continue;const x=get(cid);x.min+=minObg(tid);x.nO++}
+  for(const doc of Object.values(S.obg||{}))for(const [k,f] of Object.entries(doc.feitos||{})){if(!f||!f.em||f.em<ini||f.em>fim)continue;const [cid,tid]=k.split('|');if(!cliById(cid))continue;const x=get(cid);x.min+=(minTempo(doc,k)||minObg(tid));x.nO++}
   for(const t of tarefas()){if(!t.feito_em||t.feito_em<ini||t.feito_em>fim||!t.cliente_id||!cliById(t.cliente_id))continue;const x=get(t.cliente_id);x.nT++;if(+t.min>0)x.min+=+t.min;else x.tSem++}
   return [...R.values()].filter(x=>x.c&&!ehPropria(x.c)&&(x.rec>0||x.min>0)).map(x=>({...x,rec:r2(x.rec),h:x.min/60,rh:x.min?r2(x.rec/(x.min/60)):null}));
 }
@@ -7447,6 +7447,104 @@ RENDER_DEPOIS.push(()=>{try{main.querySelectorAll('button.st.confok[data-act="ob
   main.querySelectorAll('button.st.conf[data-act="obgConf"]').forEach(b=>{if(b.dataset.rcd)return;b.dataset.rcd='1';b.textContent='Falta recibo';b.title='Feita sem o número do recibo ou da guia. Clique para informar.'});
   main.querySelectorAll('[data-act="obgConfGrupo"]').forEach(b=>{if(b.dataset.rcd)return;b.dataset.rcd='1';b.textContent=b.textContent.replace(/Conferir/,'Informar recibo:')});
   main.querySelectorAll('[data-act="confTodas"]').forEach(b=>{b.textContent='Informar todos'})}catch(err){console.error(err)}});
+
+
+/* ================= CRONÔMETRO (dez/2026): ▶ Iniciar / ⏸ Pausar em tarefas e obrigações =================
+   Cada período fica gravado: {ini, fim, por, vivo}. Tarefa: t.tempo[] e o total em t.min (já usado na Rentabilidade).
+   Obrigação: obrigacoes/<ano>.tempo[chave][] (a Rentabilidade usa o tempo real quando existe, senão o tempo médio).
+   Um cronômetro por pessoa: iniciar outro pausa o anterior. Sem uso do sistema por 4 h, ele para e pergunta. */
+(()=>{const st=document.createElement('style');st.textContent=`
+.crono{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--card);color:var(--muted-fg);border-radius:999px;padding:2px 9px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:26px;font-variant-numeric:tabular-nums}
+.crono:hover{color:var(--fg);border-color:var(--primary)}
+.crono.on{background:color-mix(in srgb,var(--primary) 12%,var(--card));color:var(--primary);border-color:var(--primary)}
+.crono.on .dot{width:7px;height:7px;border-radius:50%;background:var(--primary);animation:cronoPisca 1.2s infinite}
+@keyframes cronoPisca{50%{opacity:.25}}
+li>.crono{margin-left:auto;flex:none}
+td .crono{margin-left:6px}
+@media (max-width:760px){.crono{min-height:32px;padding:2px 10px}}
+`;document.head.appendChild(st)})();
+const CRONO_OCIO=4*3600e3;
+const IC_PLAY='<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>';
+const IC_PAUSE='<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" fill="currentColor"/></svg>';
+const cronoEu=()=>quemFez().por||'';
+const minDe=s=>s&&s.ini&&s.fim?Math.max(1,Math.round((new Date(s.fim)-new Date(s.ini))/60000)):0;
+const fmtMin=m=>m<60?`${m} min`:`${Math.floor(m/60)} h${m%60?' '+String(m%60).padStart(2,'0'):''}`;
+function cronoLista(tp,a,b,criar){
+  if(tp==='t'){const t=tarefas().find(x=>x.id===a);if(!t)return null;if(!t.tempo&&criar)t.tempo=[];return t.tempo||null}
+  const d=S.obg&&S.obg[a]?S.obg[a]:(criar?obgDoc(a):null);if(!d)return null;if(!d.tempo&&criar)d.tempo={};if(!d.tempo)return null;if(!d.tempo[b]&&criar)d.tempo[b]=[];return d.tempo[b]||null}
+/* minutos cronometrados de uma obrigação (períodos fechados) */
+function minTempo(doc,k){return((doc&&doc.tempo&&doc.tempo[k])||[]).reduce((s,x)=>s+minDe(x),0)}
+function cronoAtivos(soEu=true){const out=[],eu=cronoEu();
+  for(const t of tarefas())for(const s of t.tempo||[])if(!s.fim&&(!soEu||s.por===eu))out.push({tp:'t',a:t.id,s,nome:t.titulo});
+  for(const [y,d] of Object.entries(S.obg||{}))for(const [k,L] of Object.entries(d.tempo||{}))for(const s of L)if(!s.fim&&(!soEu||s.por===eu)){const o=oDaChave(k);out.push({tp:'o',a:y,b:k,s,nome:o?o.t.nome+', '+o.c.nome:k})}
+  return out}
+function cronoSalvar(tp,a){if(tp==='t')saveTar();else salvar('obrigacoes',a)}
+function cronoParar(x,fimISO){const s=x.s;if(s.fim)return 0;s.fim=fimISO||new Date().toISOString();if(new Date(s.fim)<new Date(s.ini))s.fim=s.ini;const m=minDe(s);
+  if(x.tp==='t'){const t=tarefas().find(q=>q.id===x.a);if(t)t.min=(+t.min||0)+m}
+  S._acao=`Cronômetro pausado: ${x.nome} (${fmtMin(m)})`;cronoSalvar(x.tp,x.a);return m}
+function cronoIniciar(tp,a,b){
+  cronoAtivos().forEach(x=>cronoParar(x));
+  const L=cronoLista(tp,a,b,true);if(!L)return;const agora=new Date().toISOString();
+  L.push({ini:agora,vivo:agora,por:cronoEu()});
+  const nome=tp==='t'?(tarefas().find(t=>t.id===a)||{}).titulo:(()=>{const o=oDaChave(b);return o?o.t.nome+', '+o.c.nome:b})();
+  S._acao=`Cronômetro iniciado: ${nome}`;cronoSalvar(tp,a);
+}
+function cronoTotal(tp,a,b){const L=cronoLista(tp,a,b)||[];let m=L.reduce((s,x)=>s+minDe(x),0);const on=L.find(x=>!x.fim&&x.por===cronoEu());
+  if(on)m+=Math.max(0,Math.floor((Date.now()-new Date(on.ini))/60000));return{m,on:!!on,outro:L.some(x=>!x.fim&&x.por!==cronoEu())}}
+function cronoBtn(tp,a,b){const {m,on,outro}=cronoTotal(tp,a,b);
+  const ds=tp==='t'?`data-ct="${esc(a)}"`:`data-cy="${esc(a)}" data-ck="${esc(b)}"`;
+  return `<button type="button" class="crono${on?' on':''}" data-crono ${ds} title="${on?'Pausar o cronômetro':'Iniciar o cronômetro'}${outro?' (outra pessoa está cronometrando)':''}" aria-label="${on?'Pausar':'Iniciar'} cronômetro">${on?'<span class="dot"></span>'+IC_PAUSE+' '+fmtMin(m):IC_PLAY+(m?' '+fmtMin(m):'')}</button>`}
+/* coloca o botão em cada tarefa/obrigação pendente na tela */
+function cronoDecorar(root){
+  if(!PODE_TAR&&EQUIPE)return;
+  (root||document).querySelectorAll('[data-act="tarTog"]').forEach(b=>{const row=b.closest('li');if(!row||row.querySelector('[data-crono]'))return;const t=tarefas().find(x=>x.id===b.dataset.id);if(!t||t.feito_em||!PODE_TAR)return;
+    const side=row.querySelector('.tq-side');const h=cronoBtn('t',t.id);if(side)side.insertAdjacentHTML('afterbegin',h);else row.insertAdjacentHTML('beforeend',h)});
+  (root||document).querySelectorAll('[data-act="obgTog"]').forEach(b=>{const y=b.dataset.y,k=b.dataset.k;if(!y||!k||feito(+y,k)||excluida(+y,k))return;
+    const row=b.closest('li');const box=row||b.parentElement;if(!box||box.querySelector(`[data-crono][data-ck="${CSS.escape(k)}"]`))return;
+    const h=cronoBtn('o',y,k);if(row)row.insertAdjacentHTML('beforeend',h);else b.insertAdjacentHTML('afterend',h)});
+}
+/* concluída com cronômetro ligado: fecha o período na hora da conclusão */
+function cronoFecharConcluidos(){let mud=false;
+  for(const x of cronoAtivos(false)){const feitoJa=x.tp==='t'?!!(tarefas().find(t=>t.id===x.a)||{}).feito_em:!!feito(+x.a,x.b);if(feitoJa){cronoParar(x);mud=true}}
+  return mud}
+RENDER_DEPOIS.push(()=>{try{cronoFecharConcluidos();cronoDecorar(main)}catch(e){console.error(e)}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-crono]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();
+  const tp=b.dataset.ct?'t':'o',a=b.dataset.ct||b.dataset.cy,k=b.dataset.ck;
+  const meu=cronoAtivos().find(x=>x.tp===tp&&x.a===a&&(tp==='t'||x.b===k));
+  if(meu){const m=cronoParar(meu);toast(`Pausado: ${fmtMin(m)} registrados.`)}else{cronoIniciar(tp,a,k);toast('Cronômetro iniciado.')}
+  render();if(dlg.open&&dlg.contains(b)){if(tp==='t'){const t=tarefas().find(x=>x.id===a);const mi=dlg.querySelector('[data-k="min"]');if(t&&mi){mi.value=t.min||'';mi.dispatchEvent(new Event('input',{bubbles:true}))}}b.outerHTML=cronoBtn(tp,a,k)}},true);
+/* relógio na tela: atualiza os minutos sem redesenhar a página */
+setInterval(()=>{document.querySelectorAll('.crono.on').forEach(b=>{const tp=b.dataset.ct?'t':'o';const {m}=cronoTotal(tp,b.dataset.ct||b.dataset.cy,b.dataset.ck);const n=b.childNodes[b.childNodes.length-1];b.innerHTML='<span class="dot"></span>'+IC_PAUSE+' '+fmtMin(m)})},30000);
+/* uso do sistema: marca "vivo" no período ligado (a cada 10 min, no máximo) e para após 4 h sem uso */
+let cronoUlt=Date.now();
+['pointerdown','keydown','scroll','visibilitychange'].forEach(ev=>addEventListener(ev,()=>{if(document.visibilityState!=='hidden')cronoUlt=Date.now()},{passive:true}));
+setInterval(()=>{try{
+  const A=cronoAtivos();if(!A.length)return;
+  for(const x of A){const vivo=new Date(x.s.vivo||x.s.ini).getTime();
+    if(Date.now()-Math.max(vivo,cronoUlt)>CRONO_OCIO){cronoPerguntar(x,Math.max(vivo,Math.min(cronoUlt,Date.now())));continue}
+    if(cronoUlt-vivo>10*60e3){x.s.vivo=new Date(cronoUlt).toISOString();cronoSalvar(x.tp,x.a)}}
+}catch(e){console.error(e)}},60000);
+function cronoFaixa(html,botoes){let f=document.getElementById('jmfaixa');const hdr=document.querySelector('.maincol > .hdr');
+  if(!f){f=document.createElement('div');f.id='jmfaixa';f.className='jm-faixa';f.setAttribute('role','status');if(hdr)hdr.after(f);else document.body.prepend(f)}
+  f.innerHTML='<span style="flex:1;min-width:200px">'+html+'</span>';
+  for(const [txt,fn,prim] of botoes){const x=document.createElement('button');x.type='button';x.textContent=txt;if(prim)x.className='pri';x.onclick=fn;f.appendChild(x)}return f}
+const cronoFecharFaixa=()=>document.getElementById('jmfaixa')?.remove();
+function cronoPerguntar(x,ultUso){
+  const fimUso=new Date(Math.max(ultUso,new Date(x.s.ini).getTime())).toISOString();cronoParar(x,fimUso);render();
+  const hh=new Date(fimUso).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  cronoFaixa(`O cronômetro de <b>${esc(x.nome)}</b> ficou ligado sem uso do sistema. Parei às ${hh} (${fmtMin(minDe(x.s))}). Você trabalhou nele até agora?`,
+    [['Contar até agora',()=>{const m0=minDe(x.s);x.s.fim=new Date().toISOString();const m1=minDe(x.s);
+        if(x.tp==='t'){const t=tarefas().find(q=>q.id===x.a);if(t)t.min=(+t.min||0)+(m1-m0)}S._acao=`Cronômetro corrigido: ${x.nome}`;cronoSalvar(x.tp,x.a);cronoFecharFaixa();render();toast(`Registrados ${fmtMin(m1)}.`)}],
+     ['Está certo, parar às '+hh,()=>cronoFecharFaixa(),true]]);
+}
+/* ao abrir o sistema: período ligado há mais de 4 h sem sinal de uso */
+setTimeout(()=>{try{for(const x of cronoAtivos()){const vivo=new Date(x.s.vivo||x.s.ini).getTime();if(Date.now()-vivo>CRONO_OCIO)cronoPerguntar(x,vivo)}}catch(e){console.error(e)}},8000);
+/* painel lateral da tarefa: botão e os períodos registrados */
+{const _ot=openTarefa;openTarefa=function(id,pre){const t0=id?tarefas().find(x=>x.id===id):null;if(t0&&!t0.tempo)t0.tempo=[];_ot(id,pre);if(!id)return;const t=tarefas().find(x=>x.id===id);if(!t)return;
+  const ref=dlg.querySelector('[data-k="min"]')?.closest('label');if(!ref)return;
+  const L=(t.tempo||[]).filter(s=>s.fim);
+  ref.insertAdjacentHTML('afterend',`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Cronômetro</b>${t.feito_em||!PODE_TAR?'':cronoBtn('t',t.id)}</div>
+    ${L.length?`<ul class="hint" style="margin:0;padding-left:18px">${L.slice(-6).map(s=>`<li>${dBR(s.ini.slice(0,10))}, ${new Date(s.ini).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})} às ${new Date(s.fim).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}: ${fmtMin(minDe(s))}${nomePor(s.por)?' ('+esc(nomePor(s.por))+')':''}</li>`).join('')}</ul>`:'<p class="hint" style="margin:0">Nenhum período cronometrado. O "Tempo gasto" soma sozinho a cada pausa.</p>'}</div>`)}}
 
 /* ================= LAYOUT 2027 (dez/2026): padrões de tela =================
    Só interface. Menu "Mais" nas ações do topo, filtros recolhíveis no celular, cartões que não estouram,
