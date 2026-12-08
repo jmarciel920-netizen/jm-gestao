@@ -7457,11 +7457,17 @@ RENDER_DEPOIS.push(()=>{try{main.querySelectorAll('button.st.confok[data-act="ob
 .crono{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--card);color:var(--muted-fg);border-radius:999px;padding:2px 9px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:26px;font-variant-numeric:tabular-nums}
 .crono:hover{color:var(--fg);border-color:var(--primary)}
 .crono.on{background:color-mix(in srgb,var(--primary) 12%,var(--card));color:var(--primary);border-color:var(--primary)}
+.crono.fim{background:var(--rec);border-color:var(--rec);color:#fff}
+.crono.fim:hover{color:#fff;filter:brightness(1.05)}
 .crono.on .dot{width:7px;height:7px;border-radius:50%;background:var(--primary);animation:cronoPisca 1.2s infinite}
 @keyframes cronoPisca{50%{opacity:.25}}
 li>.crono{margin-left:auto;flex:none}
 td .crono{margin-left:6px}
-@media (max-width:760px){.crono{min-height:32px;padding:2px 10px}}
+@media (max-width:760px){.crono{min-height:32px;padding:2px 10px}
+  .list li.tq-row:has(.crono.on){flex-wrap:wrap}
+  .list li.tq-row:has(.crono.on) .tq-side{flex-basis:100%;justify-content:flex-end}
+  li:has(>.crono.on){flex-wrap:wrap}
+  li:has(>.crono.on)>.crono{margin-left:auto}}
 `;document.head.appendChild(st)})();
 const CRONO_OCIO=4*3600e3;
 const IC_PLAY='<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>';
@@ -7493,7 +7499,7 @@ function cronoTotal(tp,a,b){const L=cronoLista(tp,a,b)||[];let m=L.reduce((s,x)=
   if(on)m+=Math.max(0,Math.floor((Date.now()-new Date(on.ini))/60000));return{m,on:!!on,outro:L.some(x=>!x.fim&&x.por!==cronoEu())}}
 function cronoBtn(tp,a,b){const {m,on,outro}=cronoTotal(tp,a,b);
   const ds=tp==='t'?`data-ct="${esc(a)}"`:`data-cy="${esc(a)}" data-ck="${esc(b)}"`;
-  return `<button type="button" class="crono${on?' on':''}" data-crono ${ds} title="${on?'Pausar o cronômetro':'Iniciar o cronômetro'}${outro?' (outra pessoa está cronometrando)':''}" aria-label="${on?'Pausar':'Iniciar'} cronômetro">${on?'<span class="dot"></span>'+IC_PAUSE+' '+fmtMin(m):IC_PLAY+(m?' '+fmtMin(m):'')}</button>`}
+  return `<button type="button" class="crono${on?' on':''}" data-crono ${ds} title="${on?'Pausar o cronômetro':'Iniciar o cronômetro'}${outro?' (outra pessoa está cronometrando)':''}" aria-label="${on?'Pausar':'Iniciar'} cronômetro">${on?'<span class="dot"></span>'+IC_PAUSE+' '+fmtMin(m):IC_PLAY+(m?' '+fmtMin(m):'')}</button>${on?`<button type="button" class="crono fim" data-cronofim ${ds} title="Parar o cronômetro e concluir">✓ Concluir</button>`:''}`}
 /* coloca o botão em cada tarefa/obrigação pendente na tela */
 function cronoDecorar(root){
   if(!PODE_TAR&&EQUIPE)return;
@@ -7513,6 +7519,20 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-crono]');i
   const meu=cronoAtivos().find(x=>x.tp===tp&&x.a===a&&(tp==='t'||x.b===k));
   if(meu){const m=cronoParar(meu);toast(`Pausado: ${fmtMin(m)} registrados.`)}else{cronoIniciar(tp,a,k);toast('Cronômetro iniciado.')}
   render();if(dlg.open&&dlg.contains(b)){if(tp==='t'){const t=tarefas().find(x=>x.id===a);const mi=dlg.querySelector('[data-k="min"]');if(t&&mi){mi.value=t.min||'';mi.dispatchEvent(new Event('input',{bubbles:true}))}}b.outerHTML=cronoBtn(tp,a,k)}},true);
+/* ✓ Concluir: para o cronômetro e conclui a tarefa/obrigação (obrigação com multa abre a janela do recibo) */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-cronofim]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();
+  const tp=b.dataset.ct?'t':'o',a=b.dataset.ct||b.dataset.cy,k=b.dataset.ck;
+  const meu=cronoAtivos().find(x=>x.tp===tp&&x.a===a&&(tp==='t'||x.b===k));const m=meu?cronoParar(meu):0;
+  const row=b.closest('li,tr');
+  if(tp==='t'){const t=tarefas().find(x=>x.id===a);if(!t)return;
+    if(dlg.open&&dlg.contains(b)){dlg.close();S._acao=`Tarefa concluída: ${t.titulo}`;concluirTar(t,diaFeito());saveTar();render();toast(`Concluída, ${fmtMin(m)} registrados.`);return}
+    const tog=row&&row.querySelector('[data-act="tarTog"]');render();
+    const tog2=document.querySelector(`[data-act="tarTog"][data-id="${CSS.escape(a)}"]`);
+    if(tog2)tog2.click();else{S._acao=`Tarefa concluída: ${t.titulo}`;concluirTar(t,diaFeito());saveTar();render()}
+    toast(`Concluída, ${fmtMin(m)} registrados.`);return}
+  render();const og=document.querySelector(`[data-act="obgTog"][data-k="${CSS.escape(k)}"]`);
+  if(og)og.click();else{S._acao='Obrigação concluída';marcaObg(a,k,true);salvar('obrigacoes',a);render()}
+},true);
 /* relógio na tela: atualiza os minutos sem redesenhar a página */
 setInterval(()=>{document.querySelectorAll('.crono.on').forEach(b=>{const tp=b.dataset.ct?'t':'o';const {m}=cronoTotal(tp,b.dataset.ct||b.dataset.cy,b.dataset.ck);const n=b.childNodes[b.childNodes.length-1];b.innerHTML='<span class="dot"></span>'+IC_PAUSE+' '+fmtMin(m)})},30000);
 /* uso do sistema: marca "vivo" no período ligado (a cada 10 min, no máximo) e para após 4 h sem uso */
