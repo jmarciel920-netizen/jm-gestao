@@ -6540,7 +6540,7 @@ main.addEventListener('click',async e=>{if(S.tab!=='robos'||S.robV!=='das')retur
   else if(a==='robDasPdf'){try{await robDasBaixar(b.dataset.cnpj,b.dataset.ref,b.dataset.nome)}catch(err){toast('Não consegui baixar: '+(err.message||err))}}
   else if(a==='robDasZap'){const c=cliById(b.dataset.id);if(!c)return;try{await robDasBaixar(b.dataset.cnpj,b.dataset.ref,c.nome)}catch(err){}
     const tel=dig(c.telefone),num=tel.length<=11?'55'+tel:tel;const nome=String(c.nome||'').split(' ')[0];
-    const txt=`Olá, ${nome}! Segue o DAS do MEI referente a ${b.dataset.ref}, no valor de ${brl2(+b.dataset.total||0)}${b.dataset.venc?`, com vencimento em ${b.dataset.venc}`:''}. O PDF está em anexo. Qualquer dúvida, estou à disposição. — JM Gestão`;
+    const txt=`Olá ${nome} tudo bem?\n\nSegue o DAS do MEI referente a ${b.dataset.ref}, no valor de ${brl2(+b.dataset.total||0).replace(/\s/g,' ')}${b.dataset.venc?`, com vencimento em ${b.dataset.venc}`:''}.\n\nO PDF está em anexo.\n\nQualquer dúvida, estou à disposição.\n\nJM Gestão Contábil`;
     window.open(`https://wa.me/${num}?text=${encodeURIComponent(txt)}`,'_blank');if(!dasEnv(b.dataset.ref)[b.dataset.cnpj]){dasEnvMarcar(b.dataset.ref,b.dataset.cnpj,true);render()}toast('PDF baixado: anexe no WhatsApp que abriu. Marcada como enviada.')}
   else if(a==='robDasTodos'){const C=robCfg(),cl={...C.clientes};let n=0;
     for(const c of clientes().filter(c=>c.status==='Ativo'&&robEhMei(c)&&dig(c.cpf_cnpj).length===14)){if(cl[c.id]?.das)continue;cl[c.id]={...(cl[c.id]||{}),das:true,nome:c.nome||'',cnpj:dig(c.cpf_cnpj),ie:dig(c.insc_estadual)};n++}
