@@ -7566,6 +7566,57 @@ setTimeout(()=>{try{for(const x of cronoAtivos()){const vivo=new Date(x.s.vivo||
   ref.insertAdjacentHTML('afterend',`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Cronômetro</b>${t.feito_em||!PODE_TAR?'':cronoBtn('t',t.id)}</div>
     ${L.length?`<ul class="hint" style="margin:0;padding-left:18px">${L.slice(-6).map(s=>`<li>${dBR(s.ini.slice(0,10))}, ${new Date(s.ini).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})} às ${new Date(s.fim).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}: ${fmtMin(minDe(s))}${nomePor(s.por)?' ('+esc(nomePor(s.por))+')':''}</li>`).join('')}</ul>`:'<p class="hint" style="margin:0">Nenhum período cronometrado. O "Tempo gasto" soma sozinho a cada pausa.</p>'}</div>`)}}
 
+/* ================= MOVIMENTAÇÕES: filtro por período de datas (dez/2026) =================
+   "Período" troca o filtro de mês por um intervalo De/Até (data de pagamento para os pagos,
+   vencimento para os pendentes, como no filtro por mês). Só leitura: não grava nada. */
+{
+const perAt=()=>{const p=S.mPer;if(!p||!p.de||!p.ate)return null;return p.de<=p.ate?{de:p.de,ate:p.ate}:{de:p.ate,ate:p.de}};
+const fimMes=ym=>{const [y,m]=ym.split('-').map(Number);return `${ym}-${pad(new Date(y,m,0).getDate())}`};
+const perAtalho=k=>{const t=todayISO,y=+t.slice(0,4),ym=t.slice(0,7);
+  if(k==='mes')return{de:ym+'-01',ate:fimMes(ym)};
+  if(k==='30d'){const d=new Date(t+'T12:00:00');d.setDate(d.getDate()-29);return{de:d.toISOString().slice(0,10),ate:t}}
+  if(k==='tri'){const q=Math.floor((+t.slice(5,7)-1)/3)*3+1;return{de:`${y}-${pad(q)}-01`,ate:fimMes(`${y}-${pad(q+2)}`)}}
+  if(k==='ano')return{de:`${y}-01-01`,ate:`${y}-12-31`};
+  if(k==='anoant')return{de:`${y-1}-01-01`,ate:`${y-1}-12-31`};
+  return null};
+const _mf=movFiltradas;
+movFiltradas=function(){
+  const p=perAt(),s=S.mStatus||'';
+  if(!p||s==='vencidos'||s.startsWith('ad-'))return _mf();
+  let ms=allMovs().filter(m=>{const d=dRef(m)||'';return d>=p.de&&d<=p.ate});
+  if(S.mTipo!=='todos')ms=ms.filter(m=>m.tipo===S.mTipo);
+  if(s==='pagos')ms=ms.filter(m=>m.status==='Pago');
+  if(s==='pendentes')ms=ms.filter(m=>m.status!=='Pago');
+  if(S.mGrupo)ms=ms.filter(m=>m.grupo===S.mGrupo);
+  if(S.mConta)ms=ms.filter(m=>contaDe(m)===S.mConta);
+  if(S.mBusca){const q=norm(S.mBusca);ms=ms.filter(m=>norm(m.descricao).includes(q)||norm(m.grupo).includes(q))}
+  return ms.sort((a,b)=>dRef(a).localeCompare(dRef(b))||a.tipo.localeCompare(b.tipo));
+};
+const _vm=vMov;
+vMov=function(){
+  let h=_vm();const s=S.mStatus||'';
+  if(s==='vencidos'||s.startsWith('ad-'))return h;
+  const p=perAt();
+  if(!p)return h.replace(/(<span class="monthnav">[\s\S]*?<\/span>)/,`$1<button type="button" class="btn small" data-act="mPerOn" title="Filtrar por um intervalo de datas">${ic('hist')}Período</button>`);
+  const ui=`<span class="mper" role="group" aria-label="Período"><label>De <input type="date" data-act="mPerDe" value="${p.de}"></label><label>Até <input type="date" data-act="mPerAte" value="${p.ate}"></label><select data-act="mPerAtalho" aria-label="Atalhos de período"><option value="">Atalhos…</option><option value="mes">Este mês</option><option value="30d">Últimos 30 dias</option><option value="tri">Este trimestre</option><option value="ano">Este ano</option><option value="anoant">Ano passado</option></select><button type="button" class="btn small" data-act="mPerOff" title="Voltar ao filtro por mês">Por mês</button></span>`;
+  return h.replace(/<span class="monthnav">[\s\S]*?<\/span>/,ui).replace('Nenhuma movimentação neste mês','Nenhuma movimentação neste período');
+};
+(()=>{const st=document.createElement('style');st.textContent=`.mper{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}.mper label{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted-fg)}.mper input[type=date]{height:32px;min-width:0}@media (max-width:520px){.mper{width:100%}.mper label{flex:1 1 140px}.mper input[type=date]{flex:1}}`;document.head.appendChild(st)})();
+main.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||!main.contains(b))return;const a=b.dataset.act;
+  if(a==='mPerOn'){e.stopPropagation();const ym=S.mym||curYM;S.mPer={de:ym+'-01',ate:fimMes(ym)};render();setTimeout(()=>{const n=main.querySelector('[data-act="mPerDe"]');if(n)n.focus()},0);return}
+  if(a==='mPerOff'){e.stopPropagation();const p=perAt();if(p){S.mym=p.de.slice(0,7);savePrefs()}S.mPer=null;render();return}
+  if(a==='expMov'&&perAt()&&!(S.mStatus==='vencidos'||(S.mStatus||'').startsWith('ad-'))){e.stopPropagation();const p=perAt(),ms=movFiltradas();if(!ms.length){toast('Nada para exportar com esses filtros');return}
+    baixar(`Movimentacoes-${p.de}_a_${p.ate}-${carimbo()}.xlsx`,xlsxBlob([['Movimentações',linhasMov(ms)]])).then(ok=>{if(ok)toast('Planilha gerada')});return}
+},true);
+main.addEventListener('change',e=>{const t=e.target,a=t.dataset&&t.dataset.act;if(!a||!a.startsWith('mPer'))return;
+  const p=Object.assign({},S.mPer||{});
+  if(a==='mPerDe'){if(!t.value)return;p.de=t.value}
+  else if(a==='mPerAte'){if(!t.value)return;p.ate=t.value}
+  else if(a==='mPerAtalho'){const v=perAtalho(t.value);if(!v)return;Object.assign(p,v)}
+  else return;
+  S.mPer=p;render();});
+}
+
 /* ================= LAYOUT 2027 (dez/2026): padrões de tela =================
    Só interface. Menu "Mais" nas ações do topo, filtros recolhíveis no celular, cartões que não estouram,
    alvos de toque, topo enxuto no celular e grupos recolhíveis em Obrigações. Não grava nada. */
