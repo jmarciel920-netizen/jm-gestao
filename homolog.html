@@ -6702,7 +6702,29 @@ function coLinhas(ano){
   const R=coCfg(ano).reg,dz=(ano-1)+'-12';
   return ajLinhas(ano).map(x=>{const e=cliEm(x.c,dz);const ad=!!e.treze&&e.honorario>0;
     const mods={reajuste:x.modo==='sim'&&Math.abs(x.novo-x.atual)>=0.005,adicional:ad,simulacao:!!x.treze};
-    return{...x,adVal:e.honorario,temAd:ad,mods,reg:R[x.c.id]||{}}});
+    const reg=R[x.c.id]||{};
+    return{...x,adVal:e.honorario,temAd:ad,mods,reg,st:{reajuste:coRegM(reg,'reajuste',mods,ano),adicional:coRegM(reg,'adicional',mods,ano),simulacao:coRegM(reg,'simulacao',mods,ano)}}});
+}
+/* Envio e resposta por modelo (dez/2026): reg[cid].m = {reajuste:{env,canal,resp}, adicional:{…}, simulacao:{…}}.
+   Registros antigos (um só envio para tudo) são lidos assim, sem regravar nada: enviado até 01/12 do ano anterior
+   = adicional e simulação (foram juntos); depois disso = reajuste. Ao editar um modelo, ele passa a valer por conta própria. */
+function coRegM(reg,m,mods,ano){
+  reg=reg||{};if(reg.m&&reg.m[m])return reg.m[m];
+  if(!reg.env&&!reg.resp)return{};
+  const leg={};for(const k of ['env','canal','resp'])if(reg[k])leg[k]=reg[k];
+  const corte=(ano-1)+'-12-01',cedo=!reg.env||reg.env<=corte;mods=mods||{};
+  const alvoAd=(mods.adicional||mods.simulacao)?['adicional','simulacao']:['reajuste'];
+  const alvoRj=mods.reajuste?['reajuste']:['adicional','simulacao'];
+  return (cedo?alvoAd:alvoRj).includes(m)?leg:{};
+}
+function coRegMod(ano,cid,m,patch){
+  const R={...coCfg(ano).reg},o={...(R[cid]||{})},x=coLinhas(ano).find(y=>y.c.id===cid);
+  const mm={...(o.m||{})};
+  if(!o.m&&x){for(const k of Object.keys(CO_MODELOS))mm[k]={...x.st[k]}}
+  const ms=Array.isArray(m)?m:[m];
+  for(const k1 of ms){const cur={...(mm[k1]||{}),...(typeof patch==='function'?patch(mm[k1]||{}):patch)};for(const k of Object.keys(cur))if(cur[k]===''||cur[k]==null)delete cur[k];mm[k1]=cur}
+  o.m=mm;o.ano=ano;R[cid]=o;
+  S._acao=`Comunicados: ${ms.map(k=>CO_MODELOS[k].nome).join(', ')} – ${(cliById(cid)||{}).nome}`;coSalvar(ano,{reg:R});
 }
 /* ---------- desenho das imagens (1080 x 1350) ---------- */
 const CO_FONT='Inter, system-ui, sans-serif';
@@ -6859,25 +6881,30 @@ function vComunic(){
   const filtro=S.coFiltro||'',sel=S.coSel?new Set(S.coSel):null,q=normDesc(S.coQ||'');
   let V=L.filter(x=>mods.some(m=>x.mods[m]));
   if(sel)V=V.filter(x=>sel.has(x.c.id));
-  if(filtro==='nao')V=V.filter(x=>!x.reg.env);else if(filtro==='env')V=V.filter(x=>x.reg.env);else if(filtro)V=V.filter(x=>x.reg.resp===filtro);
+  const doCli=x=>mods.filter(m=>x.mods[m]).map(m=>x.st[m]);
+  if(filtro==='nao')V=V.filter(x=>doCli(x).some(r=>!r.env));else if(filtro==='env')V=V.filter(x=>doCli(x).every(r=>r.env));else if(filtro)V=V.filter(x=>doCli(x).some(r=>r.resp===filtro));
   if(q)V=V.filter(x=>normDesc(x.c.nome).includes(q));
-  const base=L.filter(x=>Object.values(x.mods).some(Boolean)),env=base.filter(x=>x.reg.env).length,cnt=r=>base.filter(x=>x.reg.resp===r).length;
+  const um=mod!=='todos',kpiM=m=>{const b=L.filter(x=>x.mods[m]),e=b.filter(x=>x.st[m].env).length,c=r=>b.filter(x=>x.st[m].resp===r).length;return{b:b.length,e,ac:c('aceitou'),ng:c('negociando'),ct:c('contestou')}};
+  const K=um?kpiM(mod):null,base={length:um?K.b:0},env=um?K.e:0,cnt=r=>um?{aceitou:K.ac,negociando:K.ng,contestou:K.ct}[r]:0;
+  const coStChip=(x,m)=>{if(!x.mods[m])return'';const r=x.st[m],R=CO_RESP.find(z=>z[0]===(r.resp||''));const ok=!!r.env;
+    return `<button type="button" class="chip${r.resp==='aceitou'?' ok':''}" data-act="coModIr" data-m="${m}" title="Abrir ${CO_MODELOS[m].nome}" style="font-size:12px;cursor:pointer;border:1px solid var(--border);${ok?'':'opacity:.75'}"><b>${CO_MODELOS[m].nome}</b>&nbsp;${ok?'enviado '+dBR(r.env).slice(0,5):'não enviado'}${r.resp?' · '+esc(R?R[1].toLowerCase():r.resp):''}</button>`};
   const marc=new Set(S.coMarc||[]),todosMarc=V.length&&V.every(x=>marc.has(x.c.id));
   const tag=(ok,t)=>ok?`<span class="chip ok" style="font-size:12px">${t}</span>`:'';
-  const rows=V.map(x=>{const r=x.reg;return `<tr>
+  const rows=V.map(x=>{const r=um?x.st[mod]:{};const dm=um?` data-comod="${mod}"`:'';return `<tr>
     <td class="l"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-comarc="${esc(x.c.id)}"${marc.has(x.c.id)?' checked':''} aria-label="Marcar ${esc(x.c.nome)}"><span><span class="lname">${esc(x.c.nome)}</span><div class="muted" style="font-size:12px">${esc(x.regime)}</div></span></label></td>
-    <td class="l" style="max-width:120px">${tag(x.mods.reajuste,'Reajuste')} ${tag(x.mods.adicional,'Adicional')} ${tag(x.mods.simulacao,'Simulação')}${x.modo!=='sim'?`<div class="muted" style="font-size:12px">${x.modo==='pac'?'pacote até '+mesAno(x.pac):'sem reajuste'}</div>`:''}</td>
+    <td class="l" style="max-width:${um?120:420}px">${um?`${tag(x.mods.reajuste,'Reajuste')} ${tag(x.mods.adicional,'Adicional')} ${tag(x.mods.simulacao,'Simulação')}`:`<div style="display:flex;gap:6px;flex-wrap:wrap">${Object.keys(CO_MODELOS).map(m=>coStChip(x,m)).join('')}</div>`}${x.modo!=='sim'?`<div class="muted" style="font-size:12px">${x.modo==='pac'?'pacote até '+mesAno(x.pac):'sem reajuste'}</div>`:''}</td>
     <td style="white-space:nowrap">${brl2(x.atual)}${x.mods.reajuste?` → <b>${brl2(x.novo)}</b>`:''}${x.temAd?`<div class="muted" style="font-size:12px">adicional ${ano-1}: ${brl2(x.adVal)}</div>`:''}</td>
-    <td><input type="date" data-coenv="${esc(x.c.id)}" value="${esc(r.env||'')}" style="width:122px;padding:4px 4px" aria-label="Enviado em, ${esc(x.c.nome)}"></td>
-    <td><select data-cocanal="${esc(x.c.id)}" style="padding:4px 6px;width:104px" aria-label="Canal, ${esc(x.c.nome)}"><option value="">—</option>${CO_CANAIS.map(k=>`<option${r.canal===k?' selected':''}>${k}</option>`).join('')}</select></td>
-    <td><select data-coresp="${esc(x.c.id)}" style="padding:4px 6px;width:118px" aria-label="Resposta, ${esc(x.c.nome)}">${CO_RESP.map(([v,n])=>`<option value="${v}"${(r.resp||'')===v?' selected':''}>${n}</option>`).join('')}</select></td>
+    ${um?`<td><input type="date" data-coenv="${esc(x.c.id)}"${dm} value="${esc(r.env||'')}" style="width:122px;padding:4px 4px" aria-label="${CO_MODELOS[mod].nome} enviado em, ${esc(x.c.nome)}"></td>
+    <td><select data-cocanal="${esc(x.c.id)}"${dm} style="padding:4px 6px;width:104px" aria-label="Canal do ${CO_MODELOS[mod].nome}, ${esc(x.c.nome)}"><option value="">—</option>${CO_CANAIS.map(k=>`<option${r.canal===k?' selected':''}>${k}</option>`).join('')}</select></td>
+    <td><select data-coresp="${esc(x.c.id)}"${dm} style="padding:4px 6px;width:118px" aria-label="Resposta ao ${CO_MODELOS[mod].nome}, ${esc(x.c.nome)}">${CO_RESP.map(([v,n])=>`<option value="${v}"${(r.resp||'')===v?' selected':''}>${n}</option>`).join('')}</select></td>`:''}
     <td style="white-space:nowrap;text-align:right"><button class="icon" data-act="coVer" data-id="${esc(x.c.id)}" aria-label="Ver comunicados de ${esc(x.c.nome)}" title="Ver">${ICON.eye?ic('eye'):'👁'}</button><button class="icon" data-act="coBaixar" data-id="${esc(x.c.id)}" aria-label="Baixar comunicados de ${esc(x.c.nome)}" title="Baixar">${ic('download')}</button></td></tr>`}).join('');
   return ph('Comunicados',`Reajuste ${ano}, adicional ${ano-1} e simulação por cliente`,`<select data-act="coAno" aria-label="Ano do ajuste">${anos.map(a=>`<option value="${a}"${a===ano?' selected':''}>Ajuste ${a}</option>`).join('')}</select><button class="btn primary" data-act="coZip"${marc.size?'':' disabled'}>${ic('download')}Baixar marcados${marc.size?` (${marc.size})`:''}</button>`)+`
   <section class="kpis">
-    ${stat('Enviados',`${env} de ${base.length}`,base.length?Math.round(env/base.length*100)+'% dos clientes':'','svc','i')}
-    ${stat('Aceitaram',String(cnt('aceitou')),'clientes','check','a')}
-    ${stat('Negociando',String(cnt('negociando')),'clientes','target','p')}
-    ${stat('Contestaram',String(cnt('contestou')),'clientes','alert','i')}
+    ${um?`${stat(`${CO_MODELOS[mod].nome}: enviados`,`${env} de ${base.length}`,base.length?Math.round(env/base.length*100)+'% dos clientes com '+CO_MODELOS[mod].nome.toLowerCase():'','svc','i')}
+    ${stat('Aceitaram',String(cnt('aceitou')),`o ${CO_MODELOS[mod].nome.toLowerCase()}`,'check','a')}
+    ${stat('Negociando',String(cnt('negociando')),`o ${CO_MODELOS[mod].nome.toLowerCase()}`,'target','p')}
+    ${stat('Contestaram',String(cnt('contestou')),`o ${CO_MODELOS[mod].nome.toLowerCase()}`,'alert','i')}`
+    :Object.keys(CO_MODELOS).map(m=>{const k=kpiM(m);return stat(CO_MODELOS[m].nome,`${k.e} de ${k.b}`,`enviados · ${k.ac} aceitaram${k.ng?` · ${k.ng} negociando`:''}${k.ct?` · ${k.ct} contestaram`:''}`,m==='reajuste'?'percent':m==='adicional'?'dollar':'svc',m==='reajuste'?'a':m==='adicional'?'p':'i')}).join('')}
   </section>
   <div class="card" style="padding:14px 16px;margin-bottom:14px"><div class="fgrid" style="align-items:end">
     <label>Modelo<select data-act="coMod">${[['todos','Todos os modelos'],...Object.entries(CO_MODELOS).map(([k,v])=>[k,v.nome])].map(([v,n])=>`<option value="${v}"${mod===v?' selected':''}>${n}</option>`).join('')}</select></label>
@@ -6887,8 +6914,9 @@ function vComunic(){
     <label>Buscar cliente<input type="text" data-act="coQ" value="${esc(S.coQ||'')}" placeholder="Nome"></label>
   </div>
   ${sel?`<p class="hint" style="margin:10px 0 0">Mostrando só os ${sel.size} cliente(s) vindos do Ajuste anual. <button class="btn small" data-act="coTodos">Mostrar todos</button></p>`:''}
-  <p class="hint" style="margin:10px 0 0">Reajuste só para quem tem ajuste em ${ano}; adicional e simulação só para quem tem "Cobra 13º" marcado (MEI começa sem). Parcelar ou diluir o adicional só se o cliente pedir. As datas, canais e respostas ficam na área que só o administrador lê.</p></div>
-  <div class="tscroll"><table><thead><tr><th class="l"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-act="coMarcTodos"${todosMarc?' checked':''} aria-label="Marcar todos">Cliente (${V.length})</label></th><th class="l">Comunicados</th><th>Honorário</th><th>Enviado em</th><th>Canal</th><th>Resposta</th><th></th></tr></thead>
+  <p class="hint" style="margin:10px 0 0">Reajuste só para quem tem ajuste em ${ano}; adicional e simulação só para quem tem "Cobra 13º" marcado (MEI começa sem). Parcelar ou diluir o adicional só se o cliente pedir. As datas, canais e respostas ficam na área que só o administrador lê.</p>
+  ${um?'':'<p class="hint" style="margin:6px 0 0"><b>Envio e resposta são registrados por modelo.</b> Escolha Reajuste, Adicional ou Simulação em "Modelo" (ou clique no modelo na linha do cliente) para marcar data, canal e resposta.</p>'}</div>
+  <div class="tscroll"><table><thead><tr><th class="l"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-act="coMarcTodos"${todosMarc?' checked':''} aria-label="Marcar todos">Cliente (${V.length})</label></th><th class="l">Comunicados</th><th>Honorário</th>${um?'<th>Enviado em</th><th>Canal</th><th>Resposta</th>':''}<th></th></tr></thead>
   <tbody>${rows||'<tr><td colspan="7" class="l muted">Nenhum cliente com esses filtros.</td></tr>'}</tbody></table></div>`;
 }
 async function coVer(id){
@@ -6938,9 +6966,9 @@ if(!EQUIPE){
     if(t.matches('[data-act="coVenc"]')){if(t.value){S._acao='Comunicados: vencimento do adicional';coSalvar(ano,{venc:t.value})}render();return}
     if(t.matches('[data-act="coMarcTodos"]')){const ids=[...main.querySelectorAll('[data-comarc]')].map(i=>i.dataset.comarc);const m=new Set(S.coMarc||[]);ids.forEach(id=>t.checked?m.add(id):m.delete(id));S.coMarc=[...m];render();return}
     if(t.dataset.comarc){const m=new Set(S.coMarc||[]);t.checked?m.add(t.dataset.comarc):m.delete(t.dataset.comarc);S.coMarc=[...m];render();return}
-    if(t.dataset.coenv){const p={env:t.value};const r=coCfg(ano).reg[t.dataset.coenv]||{};if(t.value&&!r.canal)p.canal='WhatsApp';coReg(ano,t.dataset.coenv,p);render();return}
-    if(t.dataset.cocanal){coReg(ano,t.dataset.cocanal,{canal:t.value});render();return}
-    if(t.dataset.coresp){coReg(ano,t.dataset.coresp,{resp:t.value});render();return}
+    if(t.dataset.coenv&&t.dataset.comod){const m=t.dataset.comod,x=coLinhas(ano).find(y=>y.c.id===t.dataset.coenv),p={env:t.value};if(t.value&&!(x&&x.st[m].canal))p.canal='WhatsApp';coRegMod(ano,t.dataset.coenv,m,p);render();return}
+    if(t.dataset.cocanal&&t.dataset.comod){coRegMod(ano,t.dataset.cocanal,t.dataset.comod,{canal:t.value});render();return}
+    if(t.dataset.coresp&&t.dataset.comod){coRegMod(ano,t.dataset.coresp,t.dataset.comod,{resp:t.value});render();return}
   });
 }
 /* Movimentações: filtro do adicional (13º) do ano em aberto, pago ou atrasado */
@@ -7331,8 +7359,9 @@ if(!EQUIPE)main.addEventListener('click',e=>{const b=e.target.closest('[data-act
 /* ---------- Comunicados: WhatsApp com mensagem pronta (registra o envio) ---------- */
 function coMsgWa(x,ano){
   const nome=typeof nomeContato==='function'?nomeContato(x.c):String(x.c.nome).split(/[\s/]+/)[0];const L=[`Olá, ${nome}! Tudo bem?`];
-  if(x.mods.reajuste)L.push(`Informamos que, a partir de fevereiro de ${ano}, o honorário mensal passa de ${brl2(x.atual)} para ${brl2(x.novo)}, conforme o reajuste anual previsto em contrato.`);
-  if(x.temAd){const v=coCfg(ano).venc;L.push(`O adicional de ${ano-1} (13º honorário) é de ${brl2(x.adVal)}${v?`, com vencimento em ${dBR(v)}`:''}.`)}
+  const mo=S.coMod||'todos';
+  if(x.mods.reajuste&&(mo==='todos'||mo==='reajuste'))L.push(`Informamos que, a partir de fevereiro de ${ano}, o honorário mensal passa de ${brl2(x.atual)} para ${brl2(x.novo)}, conforme o reajuste anual previsto em contrato.`);
+  if(x.temAd&&(mo==='todos'||mo==='adicional'||mo==='simulacao')){const v=coCfg(ano).venc;L.push(`O adicional de ${ano-1} (13º honorário) é de ${brl2(x.adVal)}${v?`, com vencimento em ${dBR(v)}`:''}.`)}
   L.push('Segue o comunicado em anexo. Qualquer dúvida, estamos à disposição.','JM Gestão Contábil e Perícias');
   return L.join('\n\n');
 }
@@ -7341,8 +7370,10 @@ if(!EQUIPE){
     return h.replace(/<button class="icon" data-act="coVer" data-id="([^"]+)"/g,(m,id)=>{const x=X.get(id.replace(/&quot;/g,'"').replace(/&amp;/g,'&'));if(!x)return m;const f=foneWa(x.c.telefone);
       const wa=f?`<a class="icon" data-act="coWa" data-id="${esc(x.c.id)}" href="${esc(`https://wa.me/${f}?text=${encodeURIComponent(coMsgWa(x,ano))}`)}" target="_blank" rel="noopener" title="Abrir o WhatsApp com a mensagem pronta (anexe a imagem baixada)" aria-label="Enviar pelo WhatsApp para ${esc(x.c.nome)}" style="color:var(--accent)">${ic('wa')}</a>`:`<button class="icon" data-act="waSemFone" data-id="${esc(x.c.id)}" title="Cadastrar telefone para enviar pelo WhatsApp" aria-label="Sem telefone: ${esc(x.c.nome)}">${ic('wa')}</button>`;
       return wa+m})};
-  main.addEventListener('click',e=>{const a=e.target.closest('a[data-act="coWa"]');if(!a)return;const ano=+(S.coAno||ajAnoPadrao()),id=a.dataset.id,r=coCfg(ano).reg[id]||{};
-    if(!r.env)setTimeout(()=>{coReg(ano,id,{env:todayISO,canal:r.canal||'WhatsApp'});render();toast('Marcado como enviado hoje pelo WhatsApp')},300)});
+  main.addEventListener('click',e=>{const a=e.target.closest('a[data-act="coWa"]');if(!a)return;const ano=+(S.coAno||ajAnoPadrao()),id=a.dataset.id,x=coLinhas(ano).find(y=>y.c.id===id);if(!x)return;
+    const mo=S.coMod||'todos',ms=(mo==='todos'?Object.keys(CO_MODELOS):[mo]).filter(m=>x.mods[m]&&!x.st[m].env);if(!ms.length)return;
+    setTimeout(()=>{coRegMod(ano,id,ms,r=>({env:todayISO,canal:r.canal||'WhatsApp'}));render();toast(`Marcado como enviado hoje pelo WhatsApp: ${ms.map(m=>CO_MODELOS[m].nome).join(', ')}`)},300)});
+  main.addEventListener('click',e=>{const b=e.target.closest('[data-act="coModIr"]');if(!b)return;e.preventDefault();e.stopPropagation();S.coMod=b.dataset.m;render();window.scrollTo(0,0)},true);
 }
 
 /* ---------- Fluxo de caixa: reserva mínima (o cálculo fica em vFluxo) ---------- */
