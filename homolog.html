@@ -7428,29 +7428,31 @@ function openRecibo(itens,modo){
   const L=itens.map(x=>({...x,o:x.o||oDaChave(x.k)})).filter(x=>x.o);
   const semMulta=modo==='concluir'?(itens.semMulta||[]):[];
   if(!L.length){toast('Nada para registrar');return}
-  const um=L.length===1,o=L[0].o;const D={obs:'',rec:L.map(x=>(feito(+x.y,x.k)||{}).rec||'')};
-  const pode=()=>D.rec.every(r=>String(r).trim());
+  const um=L.length===1,o=L[0].o;const D={obs:'',em:diaFeito(),rec:L.map(x=>(feito(+x.y,x.k)||{}).rec||'')};
+  const pode=()=>D.rec.every(r=>String(r).trim())&&(modo!=='concluir'||(/^\d{4}-\d{2}-\d{2}$/.test(D.em)&&D.em<=todayISO));
   const tit=modo==='concluir'?(um?'Concluir '+esc(o.t.nome):'Concluir '+(L.length+semMulta.length)+' obrigações'):(um?'Recibo de '+esc(o.t.nome):'Recibo de '+L.length+' obrigações');
-  dlg.innerHTML=`<div class="dhead"><div><h3>${tit}</h3><div class="muted" style="font-size:13px">Obrigação com multa: informe o número do recibo ou da guia para concluir${modo==='concluir'&&diaFeito()!==todayISO?`. Feita em ${dBR(diaFeito())}`:''}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  dlg.innerHTML=`<div class="dhead"><div><h3>${tit}</h3><div class="muted" style="font-size:13px">Obrigação com multa: informe o número do recibo ou da guia para concluir</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
   <div class="dbody">
     <ul class="list" style="max-height:360px;overflow:auto">${L.map((x,i)=>`<li style="flex-wrap:wrap;gap:8px"><div class="grow" style="min-width:190px"><div class="t">${esc(x.o.c.nome)}</div><div class="m">${esc(x.o.t.nome)}, competência ${x.o.comp.includes('-')?mesAno(x.o.comp):esc(x.o.comp)}; vence ${dBR(x.o.venc)}</div></div>
       <input type="text" data-rcrec="${i}" value="${esc(D.rec[i])}" placeholder="Nº do recibo ou da guia" aria-label="Recibo ou guia de ${esc(x.o.t.nome)}, ${esc(x.o.c.nome)}" style="width:220px;max-width:100%" autocomplete="off"></li>`).join('')}</ul>
     ${semMulta.length?`<p class="hint" style="margin:8px 0 0">Mais ${semMulta.length} rotina(s) sem multa ser${semMulta.length===1?'á':'ão'} concluída(s) junto, sem recibo.</p>`:''}
+    ${modo==='concluir'?`<label class="fl" style="margin-top:12px;max-width:240px">Feita em<input type="date" data-rc="em" value="${D.em}" max="${todayISO}" aria-label="Data em que a obrigação foi feita"></label><p class="hint" style="margin:4px 0 0">Se fez em outro dia (ex.: guia enviada dia 07), troque a data aqui. O prazo é conferido com essa data.</p>`:''}
     <label class="fl" style="margin-top:12px">Observação (opcional)<input type="text" data-rc="obs" placeholder="Ex.: guia enviada ao cliente por WhatsApp"></label>
     <p class="hint" data-rcmsg style="margin:8px 0 0"></p>
   </div>
   <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-rcsave disabled>${ic('check')}${modo==='concluir'?'Concluir':'Salvar recibo'}</button></span></div>`;
-  const upd=()=>{const b=dlg.querySelector('[data-rcsave]');if(b)b.disabled=!pode();const falta=D.rec.filter(r=>!String(r).trim()).length;const m=dlg.querySelector('[data-rcmsg]');if(m)m.textContent=falta?(um?'Falta o número do recibo ou da guia.':`Falta o número em ${falta} obrigação(ões).`):''};
+  const upd=()=>{const b=dlg.querySelector('[data-rcsave]');if(b)b.disabled=!pode();const falta=D.rec.filter(r=>!String(r).trim()).length;const m=dlg.querySelector('[data-rcmsg]');const dRuim=modo==='concluir'&&!(/^\d{4}-\d{2}-\d{2}$/.test(D.em)&&D.em<=todayISO);if(m)m.textContent=dRuim?'Informe uma data de conclusão até hoje.':falta?(um?'Falta o número do recibo ou da guia.':`Falta o número em ${falta} obrigação(ões).`):''};
   dlg.oninput=dlg.onchange=e=>{const t=e.target;if(t.dataset.rcrec!=null){D.rec[+t.dataset.rcrec]=t.value}else if(t.dataset.rc)D[t.dataset.rc]=t.value;upd()};
   dlg.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('input[data-rcrec],input[data-rc]')){e.preventDefault();const ins=[...dlg.querySelectorAll('input[data-rcrec]')];const i=ins.indexOf(e.target);if(i>=0&&i<ins.length-1)ins[i+1].focus();else dlg.querySelector('[data-rcsave]')?.click()}};
   dlg.onclick=e=>{
     if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
     if(!e.target.closest('[data-rcsave]')||!pode())return;
-    const ys=new Set(),ts=new Date().toISOString(),obs=String(D.obs).trim();
+    const ys=new Set(),ts=new Date().toISOString(),obs=String(D.obs).trim();const feitoAntes=S.feitoEm;if(modo==='concluir')S.feitoEm=D.em===todayISO?'':D.em;
     S._acao=modo==='concluir'?(um&&!semMulta.length?`Concluída com recibo: ${o.t.nome}, ${o.c.nome}`:`${L.length+semMulta.length} obrigação(ões) concluída(s)`):(um?`Recibo: ${o.t.nome}, ${o.c.nome}`:`Recibo de ${L.length} obrigações`);
     L.forEach((x,i)=>{if(modo==='concluir'&&!feito(+x.y,x.k))marcaObg(x.y,x.k,true);const f=obgDoc(x.y).feitos[x.k];if(!f||!f.em)return;
       f.rec=String(D.rec[i]).trim();f.conf={em:todayISO,ts,...quemFez(),auto:'conclusao',...(obs?{obs}:{})};ys.add(x.y)});
     semMulta.forEach(([y,k])=>{if(!feito(+y,k)){marcaObg(y,k,true);ys.add(y)}});
+    if(modo==='concluir')S.feitoEm=feitoAntes;
     ys.forEach(y=>salvar('obrigacoes',y));dlg.close();render();
     toast(modo==='concluir'?(L.length+semMulta.length===1?'Concluída.':`${L.length+semMulta.length} obrigações concluídas.`):'Recibo salvo.')};
   upd();dlg.showModal();setTimeout(()=>dlg.querySelector('input[data-rcrec]')?.focus(),30);
