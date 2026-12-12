@@ -983,11 +983,14 @@ function openMov(id,dup,pre){
       const base={...D,descricao:D.descricao.trim(),grupo:D.grupo.trim(),valor:v};
       ['subgrupo','conta','cliente_id'].forEach(k=>{if(!base[k])delete base[k];else base[k]=String(base[k]).trim()});
       if(base.status==='Pago'){if(!base.data_pag)base.data_pag=base.data<=todayISO?base.data:todayISO;if(base.data_pag>todayISO){toast('A data do recebimento não pode ser depois de hoje');return}}else delete base.data_pag;
-      const seg=(!novo&&m0&&m0.rep&&m0.rep.grp)?allMovs().filter(x=>x.id!==m0.id&&x.rep&&x.rep.grp===m0.rep.grp&&x.data>m0.data).sort((x,y)=>x.data.localeCompare(y.data)):[];
-      if(seg.length&&!escopo){const f=dlg.querySelector('.dfoot');f.innerHTML=`<span class="hint" style="margin:0;flex:1;min-width:200px"><b>Este lançamento faz parte de uma repetição${m0.rep.tipo==='fixa'?' fixa':m0.rep.tipo==='parcelada'?' parcelada':''}.</b> Aplicar a alteração a:</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-escv>Voltar</button><button class="btn" data-esc="um">Só este mês</button><button class="btn primary" data-esc="todos">${seg.length===1?'Este e o seguinte':`Este e os ${seg.length} seguintes`}</button></span>`;f.style.flexWrap='wrap';return}
+      const ehHon=!novo&&!dup&&m0&&!(m0.rep&&m0.rep.grp)&&m0.cliente_id&&m0.tipo==='Receita'&&isHon(m0.grupo)&&!/13°/.test(m0.descricao||'');
+      const seg=(!novo&&m0&&m0.rep&&m0.rep.grp)?allMovs().filter(x=>x.id!==m0.id&&x.rep&&x.rep.grp===m0.rep.grp&&x.data>m0.data).sort((x,y)=>x.data.localeCompare(y.data))
+        :ehHon?allMovs().filter(x=>x.id!==m0.id&&!(x.rep&&x.rep.grp)&&x.cliente_id===m0.cliente_id&&x.tipo==='Receita'&&isHon(x.grupo)&&!/13°/.test(x.descricao||'')&&x.data>m0.data&&x.status!=='Pago').sort((x,y)=>x.data.localeCompare(y.data)):[];
+      if(seg.length&&!escopo){const f=dlg.querySelector('.dfoot');f.innerHTML=`<span class="hint" style="margin:0;flex:1;min-width:200px">${ehHon?`<b>Honorário mensal de ${esc((cliById(m0.cliente_id)||{}).nome||'cliente')}.</b> Há ${seg.length} mês(es) seguinte(s) ainda pendente(s). Aplicar a alteração a:`:`<b>Este lançamento faz parte de uma repetição${m0.rep.tipo==='fixa'?' fixa':m0.rep.tipo==='parcelada'?' parcelada':''}.</b> Aplicar a alteração a:`}</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-escv>Voltar</button><button class="btn" data-esc="um">Só este mês</button><button class="btn primary" data-esc="todos">${seg.length===1?'Este e o seguinte':`Este e os ${seg.length} seguintes`}</button></span>`;f.style.flexWrap='wrap';return}
       if(m0&&!dup&&m0.origem==='mf'){base.mfk=m0.mfk||mfKey(m0);base.editado=true}
       if(m0&&!dup&&m0.data.slice(0,7)!==base.data.slice(0,7))delMov(m0.id);
       const L=novo&&R.t!=='nao'?gerarRepeticao(base,R):[base];L.forEach(putMov);
+      if(escopo==='todos'&&ehHon){const n=aplicarHonSeguintes(m0,base,seg);dlg.close();render();toast(`Alteração aplicada a este e a ${n} mês(es) seguinte(s). O honorário do cadastro do cliente não muda: se for definitivo, ajuste lá também.`);return}
       if(escopo==='todos'){const n=aplicarSeguintes(m0,base,seg);dlg.close();render();toast(`Alteração aplicada a este e a ${n} lançamento(s) seguinte(s)`);return}
       dlg.close();render();toast(L.length>1?`${L.length} lançamentos criados${R.t==='fixa'?' (os próximos meses entram sozinhos)':''}`:'Movimentação salva');
     }
@@ -4590,6 +4593,20 @@ function excluirSeguintes(m){
   toast(`${seg.length} lançamento(s) seguinte(s) excluído(s)${fixa?', repetição encerrada':''}`);
 }
 /* aplica a edição de um lançamento aos seguintes da mesma repetição */
+/* honorário mensal do cliente (sem repetição): leva valor, grupo, conta, subgrupo e dia para os meses seguintes ainda pendentes;
+   a descrição só muda se tiver sido alterada; 13° e meses pagos ficam como estão */
+function aplicarHonSeguintes(m0,base,seg){
+  const mudouDia=base.data.slice(8,10)!==m0.data.slice(8,10),dia=+base.data.slice(8,10),mudouDesc=String(base.descricao).trim()!==String(m0.descricao||'').trim();
+  for(const x of seg){
+    if(x.origem==='mf'&&!x.editado){x.mfk=x.mfk||mfKey(x);x.editado=true}
+    x.valor=base.valor;x.grupo=base.grupo;
+    for(const k of ['subgrupo','conta'])if(base[k])x[k]=base[k];else delete x[k];
+    if(mudouDesc)x.descricao=base.descricao;
+    if(mudouDia){const [yy,mm]=x.data.split('-').map(Number),last=new Date(yy,mm,0).getDate();x.data=x.data.slice(0,8)+pad(Math.min(dia,last))}
+    putMov(x);
+  }
+  return seg.length;
+}
 function aplicarSeguintes(m0,base,seg){
   const raiz=String(base.descricao).replace(/\s*\(\d+\/\d+\)$/,'');
   const mudouDia=base.data.slice(8,10)!==m0.data.slice(8,10),dia=+base.data.slice(8,10);
