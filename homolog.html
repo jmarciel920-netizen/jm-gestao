@@ -983,9 +983,10 @@ function openMov(id,dup,pre){
       const base={...D,descricao:D.descricao.trim(),grupo:D.grupo.trim(),valor:v};
       ['subgrupo','conta','cliente_id'].forEach(k=>{if(!base[k])delete base[k];else base[k]=String(base[k]).trim()});
       if(base.status==='Pago'){if(!base.data_pag)base.data_pag=base.data<=todayISO?base.data:todayISO;if(base.data_pag>todayISO){toast('A data do recebimento não pode ser depois de hoje');return}}else delete base.data_pag;
-      const ehHon=!novo&&!dup&&m0&&!(m0.rep&&m0.rep.grp)&&m0.cliente_id&&m0.tipo==='Receita'&&isHon(m0.grupo)&&!/13°/.test(m0.descricao||'');
+      const eh13=x=>/13°/.test(x.descricao||'')||/13°/.test(x.subgrupo||'');
+      const ehHon=!novo&&!dup&&m0&&!(m0.rep&&m0.rep.grp)&&m0.cliente_id&&m0.tipo==='Receita'&&isHon(m0.grupo)&&!eh13(m0);
       const seg=(!novo&&m0&&m0.rep&&m0.rep.grp)?allMovs().filter(x=>x.id!==m0.id&&x.rep&&x.rep.grp===m0.rep.grp&&x.data>m0.data).sort((x,y)=>x.data.localeCompare(y.data))
-        :ehHon?allMovs().filter(x=>x.id!==m0.id&&!(x.rep&&x.rep.grp)&&x.cliente_id===m0.cliente_id&&x.tipo==='Receita'&&isHon(x.grupo)&&!/13°/.test(x.descricao||'')&&x.data>m0.data&&x.status!=='Pago').sort((x,y)=>x.data.localeCompare(y.data)):[];
+        :ehHon?allMovs().filter(x=>x.id!==m0.id&&!(x.rep&&x.rep.grp)&&x.cliente_id===m0.cliente_id&&x.tipo==='Receita'&&isHon(x.grupo)&&!eh13(x)&&x.data>m0.data&&x.status!=='Pago').sort((x,y)=>x.data.localeCompare(y.data)):[];
       if(seg.length&&!escopo){const f=dlg.querySelector('.dfoot');f.innerHTML=`<span class="hint" style="margin:0;flex:1;min-width:200px">${ehHon?`<b>Honorário mensal de ${esc((cliById(m0.cliente_id)||{}).nome||'cliente')}.</b> Há ${seg.length} mês(es) seguinte(s) ainda pendente(s). Aplicar a alteração a:`:`<b>Este lançamento faz parte de uma repetição${m0.rep.tipo==='fixa'?' fixa':m0.rep.tipo==='parcelada'?' parcelada':''}.</b> Aplicar a alteração a:`}</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-escv>Voltar</button><button class="btn" data-esc="um">Só este mês</button><button class="btn primary" data-esc="todos">${seg.length===1?'Este e o seguinte':`Este e os ${seg.length} seguintes`}</button></span>`;f.style.flexWrap='wrap';return}
       if(m0&&!dup&&m0.origem==='mf'){base.mfk=m0.mfk||mfKey(m0);base.editado=true}
       if(m0&&!dup&&m0.data.slice(0,7)!==base.data.slice(0,7))delMov(m0.id);
