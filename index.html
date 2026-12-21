@@ -5536,24 +5536,52 @@ function ofxPartes(memo){
   return{op:lab,nome:nome?tc(nome):''};
 }
 function ofxDescPadrao(t){const P=ofxPartes(t.memo);return (P.nome?(P.op+' – '+P.nome):String(t.memo||'')).slice(0,60)}
-function ofxNomeConfere(t,m){const P=ofxPartes(t.memo);if(!P.nome)return true;
+const OFX_STOP=/^(ltda|eireli|comercio|servicos|servico|industria|empresa|construcoes|construcao|recebimento|pagamento|santos|silva|souza|oliveira|pereira|ferreira|almeida|costa|rodrigues|lima|gomes|ribeiro|martins|carvalho|alves)$/;
+const ofxPagCli=t=>{const P=ofxPartes(t.memo);if(!P.nome)return'';const mp=cfg().ofxPag||{},n=normDesc(P.nome);if(mp[n])return mp[n];
+  /* chave curta (ex.: "sebastiao dias") vale se todas as palavras dela estão no nome do banco; a mais longa ganha */
+  const ws=n.split(' ');const k=Object.keys(mp).filter(k=>k.split(' ').every(w=>ws.includes(w))).sort((a,b)=>b.length-a.length)[0];return k?mp[k]:''};
+function ofxNomeConfere(t,m){const P=ofxPartes(t.memo);if(!P.nome)return true;const pc=ofxPagCli(t);if(pc&&clienteDe(m)===pc)return true;
   const c=cliById(clienteDe(m));const alvo=[m.descricao,c?.nome,c?.razao_social].filter(Boolean).map(normDesc).join(' ');
-  const ws=normDesc(P.nome).split(' ').filter(w=>w.length>=4);return !ws.length||ws.some(w=>alvo.includes(w))}
+  const ws=normDesc(P.nome).split(' ').filter(w=>w.length>=4&&!OFX_STOP.test(w));return !ws.length||ws.some(w=>alvo.includes(w))}
+/* escolher à mão os lançamentos que um Pix pagou (cliente + caixas de seleção) */
+function ofxPicker(r,i){const t=r.t;const cs=clientes();
+  const L=r.cid?allMovs().filter(m=>m.tipo===t.tipo&&clienteDe(m)===r.cid&&(!m.ofx||r.sel.has(m.id))&&Math.abs((new Date(m.status==='Pago'?dCaixa(m):m.data)-new Date(t.data))/864e5)<=45).sort((a,b)=>a.data.localeCompare(b.data)):[];
+  const soma=r2([...r.sel].reduce((a,id)=>a+(+(findMov(id)||{}).valor||0),0)),ok=Math.abs(soma-t.valor)<0.01;
+  return `<div style="margin-top:6px;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px">
+    <input type="text" data-ocli="${i}" list="dlOfxCli" value="${esc((cliById(r.cid)||{}).nome||'')}" placeholder="Cliente" style="width:100%">
+    ${r.cid?(L.length?`<div style="max-height:170px;overflow:auto;margin-top:6px">${L.map(m=>`<label style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--fg);padding:2px 0"><input type="checkbox" data-osel="${i}|${esc(m.id)}"${r.sel.has(m.id)?' checked':''}> <span style="flex:1">${esc(m.descricao)} <span class="muted">${m.status==='Pago'?'recebido '+dBR(dCaixa(m)):'vence '+dBR(m.data)}</span></span><b>${brl2(m.valor)}</b></label>`).join('')}</div>
+      <div style="font-size:12px;margin-top:4px" class="${r.sel.size?(ok?'pos':'neg'):'muted'}">Marcados: ${brl2(soma)} de ${brl2(t.valor)}${r.sel.size&&!ok?' (diferente do banco)':''}</div>`:'<div class="muted" style="font-size:12px;margin-top:4px">Nenhum lançamento deste cliente perto dessa data.</div>'):'<div class="muted" style="font-size:12px;margin-top:4px">Digite o cliente. Da próxima vez o sistema lembra que este pagador é dele.</div>'}
+  </div>`}
 function sugestaoOFX(t,conta,usados){
   const ofxUsado=allMovs().some(m=>m.ofx===t.fitid);if(ofxUsado)return{acao:'dup'};
   if((cfg().ofxIgn||[]).includes(t.fitid))return{acao:'ign',ja:true};
   const memo=normDesc(t.memo);
-  const nomeBate=m=>{const c=cliById(clienteDe(m));const ns=[m.descricao,c?.nome,c?.razao_social].filter(Boolean).map(normDesc);return ns.some(n=>n.split(' ').filter(w=>w.length>=4).some(w=>memo.includes(w)))};
+  const cidMap=ofxPagCli(t);
+  const nomeBate=m=>{if(cidMap&&clienteDe(m)===cidMap)return true;const c=cliById(clienteDe(m));const ns=[m.descricao,c?.nome,c?.razao_social].filter(Boolean).map(normDesc);const mw=memo.split(' ');return ns.some(n=>n.split(' ').filter(w=>w.length>=4&&!OFX_STOP.test(w)).some(w=>mw.includes(w)))};
   const pend=allMovs().filter(m=>!usados.has(m.id)&&m.tipo===t.tipo&&m.status!=='Pago'&&Math.abs((+m.valor||0)-t.valor)<0.01&&Math.abs((new Date(m.data)-new Date(t.data))/864e5)<=10)
     .sort((a,b)=>(nomeBate(b)-nomeBate(a))||Math.abs(new Date(a.data)-new Date(t.data))-Math.abs(new Date(b.data)-new Date(t.data)));
-  const pagos=allMovs().filter(m=>!usados.has(m.id)&&!m.ofx&&m.tipo===t.tipo&&m.status==='Pago'&&Math.abs((+m.valor||0)-t.valor)<0.01&&Math.abs((new Date(dCaixa(m))-new Date(t.data))/864e5)<=4&&(!m.conta||m.conta===conta));
-  const opts=[...pagos.map(m=>({v:'ja:'+m.id,n:`Já lançado: ${m.descricao} (${dBR(dCaixa(m))})`})),...pend.slice(0,6).map(m=>({v:'baixa:'+m.id,n:`Dar baixa: ${m.descricao}, vence ${dBR(m.data)}`}))];
+  const pagos=allMovs().filter(m=>!usados.has(m.id)&&!m.ofx&&m.tipo===t.tipo&&m.status==='Pago'&&Math.abs((+m.valor||0)-t.valor)<0.01&&Math.abs((new Date(dCaixa(m))-new Date(t.data))/864e5)<=4&&(!m.conta||m.conta===conta)).sort((a,b)=>nomeBate(b)-nomeBate(a));
+  /* um Pix que paga vários lançamentos do mesmo cliente (ex.: mensalidade + 13º) */
+  let combo=null;
+  if(!pagos.some(nomeBate)&&!pend.some(nomeBate)){
+    const cand=allMovs().filter(m=>!usados.has(m.id)&&!m.ofx&&m.tipo===t.tipo&&(+m.valor||0)>0&&(+m.valor||0)<t.valor&&nomeBate(m)&&Math.abs((new Date(m.status==='Pago'?dCaixa(m):m.data)-new Date(t.data))/864e5)<=15).slice(0,14);
+    const busca=(i,sel,soma)=>{if(Math.abs(soma-t.valor)<0.01&&sel.length>=2)return sel;if(i>=cand.length||sel.length>=4||soma>t.valor+0.01)return null;return busca(i+1,[...sel,cand[i]],r2(soma+(+cand[i].valor||0)))||busca(i+1,sel,soma)};
+    const r=busca(0,[],0);if(r&&r.every(m=>clienteDe(m)===clienteDe(r[0])))combo=r;
+  }
+  const exatos=new Set([...pagos,...pend].map(m=>m.id));
+  const doNome=allMovs().filter(m=>!usados.has(m.id)&&!m.ofx&&!exatos.has(m.id)&&m.tipo===t.tipo&&nomeBate(m)&&Math.abs((new Date(m.status==='Pago'?dCaixa(m):m.data)-new Date(t.data))/864e5)<=25)
+    .sort((a,b)=>Math.abs(new Date(a.data)-new Date(t.data))-Math.abs(new Date(b.data)-new Date(t.data))).slice(0,8);
+  const rot=m=>`${m.descricao} ${brl2(m.valor)}, ${m.status==='Pago'?'recebido '+dBR(dCaixa(m)):'vence '+dBR(m.data)}`;
+  const opts=[...pagos.filter(nomeBate).map(m=>({v:'ja:'+m.id,n:`Já lançado: ${rot(m)}`})),...pend.filter(nomeBate).map(m=>({v:'baixa:'+m.id,n:`Dar baixa: ${rot(m)}`})),...(combo?[{v:'lig:'+combo.map(m=>m.id).join(','),n:`${combo.some(m=>m.status!=='Pago')?'Dar baixa':'Já lançado'}: ${combo.map(m=>m.descricao+' '+brl2(m.valor)).join(' + ')}`}]:[]),...doNome.map(m=>({v:'lig:'+m.id,n:`${m.status==='Pago'?'Já lançado':'Dar baixa'} (valor diferente): ${rot(m)}`})),...pagos.filter(m=>!nomeBate(m)).map(m=>({v:'ja:'+m.id,n:`Outro cliente, mesmo valor – já lançado: ${rot(m)}`})),...pend.filter(m=>!nomeBate(m)).slice(0,6).map(m=>({v:'baixa:'+m.id,n:`Outro cliente, mesmo valor – dar baixa: ${rot(m)}`}))];
   // grupo sugerido: último lançamento pago com descrição parecida
   const regra=(cfg().ofxRegras||{})[t.tipo+'|'+memo.split(' ').slice(0,3).join(' ')];
   const igual=allMovs().filter(m=>m.tipo===t.tipo&&m.grupo&&normDesc(m.descricao)&&memo.includes(normDesc(m.descricao))).sort((a,b)=>b.data.localeCompare(a.data))[0];
   const g=regra?regra.g:igual?igual.grupo:'',dsc=regra?regra.d:igual?igual.descricao:ofxDescPadrao(t);
-  const pad=pagos[0]?'ja:'+pagos[0].id:pend[0]?'baixa:'+pend[0].id:'novo';
-  return{acao:pad,opts,grupo:g,desc:dsc,cli:igual?.cliente_id||''};
+  const pb=pagos.find(nomeBate),db=pend.find(nomeBate);
+  const top=pb||db||(combo&&combo[0])||doNome[0]||pagos[0]||pend[0];
+  const cid=cidMap||(top&&nomeBate(top)?clienteDe(top):'')||igual?.cliente_id||'';
+  const pad=pb?'ja:'+pb.id:db?'baixa:'+db.id:combo?'lig:'+combo.map(m=>m.id).join(','):(doNome.length&&cid)?'escolher':pagos[0]?'ja:'+pagos[0].id:pend[0]?'baixa:'+pend[0].id:'novo';
+  return{acao:pad,opts,grupo:g,desc:dsc,cli:igual?.cliente_id||'',cid};
 }
 function abrirOFX(){
   const inp=document.createElement('input');inp.type='file';inp.accept='.ofx,.OFX,application/x-ofx';
@@ -5569,12 +5597,12 @@ function conciliarOFX(X,nome){
   if(conta&&!contas.includes(conta)){const p=contas.find(c=>normDesc(c).startsWith(normDesc(conta).split(' ')[0]));if(p)conta=p}
   const trs=[...X.trs].sort((a,b)=>a.data.localeCompare(b.data));
   let R=[];
-  const sugerir=()=>{const usados=new Set();R=trs.map(t=>{const s=sugestaoOFX(t,conta,usados);const id=(s.acao||'').split(':')[1];if(id)usados.add(id);return{t,...s,escolha:s.acao==='dup'?'dup':s.ja?'ign':s.acao}})};
+  const sugerir=()=>{const usados=new Set();R=trs.map(t=>{const s=sugestaoOFX(t,conta,usados);const id=(s.acao||'').split(':')[1];if(id)id.split(',').forEach(x=>usados.add(x));return{t,...s,sel:new Set(),escolha:s.acao==='dup'?'dup':s.ja?'ign':s.acao}})};
   sugerir();
   let usarSaldo=!!X.saldo;
   const gR=gruposMov('Receita'),gD=gruposMov('Despesa');
   const draw=()=>{
-    const novos=R.filter(r=>r.t&&r.escolha==='novo').length,baixas=R.filter(r=>r.escolha.startsWith('baixa:')).length,ja=R.filter(r=>r.escolha.startsWith('ja:')).length,dup=R.filter(r=>r.escolha==='dup').length;
+    const novos=R.filter(r=>r.t&&r.escolha==='novo').length,baixas=R.filter(r=>r.escolha.startsWith('baixa:')||r.escolha.startsWith('lig:')||r.escolha==='escolher').length,ja=R.filter(r=>r.escolha.startsWith('ja:')).length,dup=R.filter(r=>r.escolha==='dup').length;
     dlg.innerHTML=`<div class="dhead"><div><h3>Conciliar extrato</h3><div class="muted" style="font-size:13px">${esc(nome)}: ${trs.length} lançamento(s) de ${dBR(trs[0].data)} a ${dBR(trs[trs.length-1].data)}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
     <div class="dbody">
       <div class="fgrid" style="margin-bottom:10px"><label>Conta do extrato<input type="text" list="dlOfxC" data-oconta value="${esc(conta)}"><datalist id="dlOfxC">${contas.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></label>
@@ -5584,11 +5612,12 @@ function conciliarOFX(X,nome){
       ${R.map((r,i)=>{const t=r.t,gs=t.tipo==='Receita'?gR:gD;
         return `<tr${r.escolha==='dup'||r.escolha==='ign'?' style="opacity:.55"':''}><td class="l" style="white-space:nowrap">${dBR(t.data)}</td><td class="l" title="${esc(t.memo||'')}" style="white-space:normal;min-width:200px;max-width:320px;overflow-wrap:anywhere;vertical-align:top">${(()=>{const P=ofxPartes(t.memo);return `<div style="font-weight:600;color:var(--fg)">${esc(P.nome||P.op||'—')}</div><div class="muted" style="font-size:12px">${esc(P.nome?P.op:'')}</div>`})()}</td>
         <td class="${t.tipo==='Receita'?'vr':'vd'}" style="white-space:nowrap;font-size:15px;vertical-align:top;padding-left:12px">${t.tipo==='Receita'?'':'−'}${brl2(t.valor)}</td>
-        <td class="l" style="min-width:260px">${r.escolha==='dup'?'<span class="muted">já importado antes</span>':`<select data-oesc="${i}" style="width:100%">${(r.opts||[]).map(o=>`<option value="${esc(o.v)}"${r.escolha===o.v?' selected':''}>${esc(o.n)}</option>`).join('')}<option value="novo"${r.escolha==='novo'?' selected':''}>Criar lançamento novo (já pago)</option><option value="ign"${r.escolha==='ign'?' selected':''}>Ignorar</option></select>
-          ${(()=>{const id=(r.escolha.startsWith('ja:')||r.escolha.startsWith('baixa:'))?r.escolha.split(':')[1]:'';const m=id&&findMov(id);return m&&!ofxNomeConfere(t,m)?`<div class="neg" style="font-size:12px;margin-top:4px">Confira: o nome no banco não bate com este lançamento.</div>`:''})()}
+        <td class="l" style="min-width:260px">${r.escolha==='dup'?'<span class="muted">já importado antes</span>':`<select data-oesc="${i}" style="width:100%">${(r.opts||[]).map(o=>`<option value="${esc(o.v)}"${r.escolha===o.v?' selected':''}>${esc(o.n)}</option>`).join('')}<option value="escolher"${r.escolha==='escolher'?' selected':''}>Escolher lançamentos do cliente…</option><option value="novo"${r.escolha==='novo'?' selected':''}>Criar lançamento novo (já pago)</option><option value="ign"${r.escolha==='ign'?' selected':''}>Ignorar</option></select>
+          ${(()=>{const id=(r.escolha.startsWith('ja:')||r.escolha.startsWith('baixa:')||r.escolha.startsWith('lig:'))?r.escolha.split(':')[1].split(',')[0]:'';const m=id&&findMov(id);return m&&!ofxNomeConfere(t,m)?`<div class="neg" style="font-size:12px;margin-top:4px">Confira: o nome no banco não bate com este lançamento.</div>`:''})()}
+          ${r.escolha==='escolher'?ofxPicker(r,i):''}
           ${r.escolha==='novo'?`<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><input type="text" data-odesc="${i}" value="${esc(r.desc)}" placeholder="Descrição" style="flex:2;min-width:140px"><input type="text" data-ogrupo="${i}" list="dlOfxG${t.tipo[0]}" value="${esc(r.grupo)}" placeholder="Grupo" style="flex:1;min-width:110px"></div>`:''}`}</td></tr>`}).join('')}
       </tbody></table></div>
-      <datalist id="dlOfxGR">${gR.map(g=>`<option value="${esc(g)}">`).join('')}</datalist><datalist id="dlOfxGD">${gD.map(g=>`<option value="${esc(g)}">`).join('')}</datalist>
+      <datalist id="dlOfxCli">${clientes().map(c=>`<option value="${esc(c.nome)}">`).join('')}</datalist><datalist id="dlOfxGR">${gR.map(g=>`<option value="${esc(g)}">`).join('')}</datalist><datalist id="dlOfxGD">${gD.map(g=>`<option value="${esc(g)}">`).join('')}</datalist>
     </div>
     <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-ok>Confirmar</button></span></div>`;
   };
@@ -5596,6 +5625,8 @@ function conciliarOFX(X,nome){
   dlg.oninput=e=>{const t=e.target;if(t.dataset.odesc!=null)R[+t.dataset.odesc].desc=t.value;if(t.dataset.ogrupo!=null)R[+t.dataset.ogrupo].grupo=t.value};
   dlg.onchange=e=>{const t=e.target;
     if(t.dataset.oesc!=null){R[+t.dataset.oesc].escolha=t.value;draw();return}
+    if(t.dataset.ocli!=null){const r=R[+t.dataset.ocli],c=clientes().find(c=>c.nome===t.value.trim());r.cid=c?c.id:'';r.sel=new Set();draw();return}
+    if(t.dataset.osel!=null){const [i,id]=t.dataset.osel.split('|'),r=R[+i];t.checked?r.sel.add(id):r.sel.delete(id);draw();return}
     if(t.matches('[data-oconta]')){conta=t.value.trim();sugerir();draw();return}
     if(t.matches('[data-osaldo]'))usarSaldo=t.checked};
   dlg.onclick=e=>{
@@ -5604,15 +5635,24 @@ function conciliarOFX(X,nome){
     if(!conta){toast('Informe a conta do extrato');return}
     const semGrupo=R.filter(r=>r.escolha==='novo'&&!String(r.grupo||'').trim());
     if(semGrupo.length&&!confirm(`${semGrupo.length} lançamento(s) novo(s) estão sem grupo e vão ficar fora do orçamento e da DRE. Continuar assim?`))return;
-    S._acao=`Extrato ${conta} conciliado`;let nb=0,nn=0,nj=0;const ign=new Set(cfg().ofxIgn||[]);const regras={...(cfg().ofxRegras||{})};
+    const vazio=R.filter(r=>r.escolha==='escolher'&&!r.sel.size);if(vazio.length){toast(`Em ${vazio.length} linha(s) com "Escolher lançamentos" nenhum lançamento foi marcado.`);return}
+    const idsDe=r=>r.escolha==='escolher'?[...r.sel]:r.escolha.startsWith('lig:')?r.escolha.slice(4).split(','):null;
+    const difs=R.filter(r=>idsDe(r)&&Math.abs(idsDe(r).reduce((a,id)=>a+(+(findMov(id)||{}).valor||0),0)-r.t.valor)>=0.01);
+    if(difs.length&&!confirm(`Em ${difs.length} linha(s) o valor dos lançamentos ligados é diferente do valor do banco. Continuar assim?`))return;
+    S._acao=`Extrato ${conta} conciliado`;let nb=0,nn=0,nj=0;const pag={...(cfg().ofxPag||{})};const ign=new Set(cfg().ofxIgn||[]);const regras={...(cfg().ofxRegras||{})};
     for(const r of R){const t=r.t;
       if(r.escolha.startsWith('baixa:')){const m=findMov(r.escolha.slice(6));if(!m)continue;m.status='Pago';m.data_pag=t.data;m.conta=conta;m.ofx=t.fitid;if(m.origem==='mf'){m.mfk=m.mfk||mfKey(m);m.editado=true}putMov(m);nb++}
       else if(r.escolha.startsWith('ja:')){const m=findMov(r.escolha.slice(3));if(!m)continue;m.ofx=t.fitid;if(!m.conta)m.conta=conta;putMov(m);nj++}
       else if(r.escolha==='novo'){const g=String(r.grupo||'').trim(),dsc=String(r.desc||t.memo||'Lançamento do extrato').trim();
         const m={id:uid('m'),tipo:t.tipo,data:t.data,data_pag:t.data,descricao:dsc,valor:t.valor,status:'Pago',grupo:g,subgrupo:'',conta,origem:'ofx',ofx:t.fitid};if(r.cli)m.cliente_id=r.cli;
         putMov(m);nn++;if(g)regras[t.tipo+'|'+normDesc(t.memo).split(' ').slice(0,3).join(' ')]={g,d:dsc}}
-      else if(r.escolha==='ign')ign.add(t.fitid)}
-    const patch={ofxIgn:[...ign].slice(-2000),ofxRegras:regras};
+      else if(r.escolha==='ign')ign.add(t.fitid);
+      else if(r.escolha.startsWith('lig:')||r.escolha==='escolher'){const ids=r.escolha==='escolher'?[...r.sel]:r.escolha.slice(4).split(',');
+        for(const id of ids){const m=findMov(id);if(!m)continue;m.ofx=t.fitid;if(m.status!=='Pago'){m.status='Pago';m.data_pag=t.data;m.conta=conta;if(m.origem==='mf'){m.mfk=m.mfk||mfKey(m);m.editado=true}nb++}else{if(!m.conta)m.conta=conta;nj++}putMov(m)}}
+      /* aprende: este nome no banco = este cliente */
+      if(/^(ja|baixa|lig):|^escolher$/.test(r.escolha)){const P=ofxPartes(t.memo);const ids=r.escolha==='escolher'?[...r.sel]:r.escolha.split(':')[1].split(',');const cs=[...new Set(ids.map(id=>clienteDe(findMov(id)||{})).filter(Boolean))];const conf=r.escolha!==r.acao||ids.every(id=>ofxNomeConfere(t,findMov(id)||{}));if(P.nome&&cs.length===1&&conf)pag[normDesc(P.nome)]=cs[0]}}
+    const pk=Object.keys(pag);if(pk.length>800)pk.slice(0,pk.length-800).forEach(k=>delete pag[k]);
+    const patch={ofxIgn:[...ign].slice(-2000),ofxRegras:regras,ofxPag:pag};
     if(usarSaldo&&X.saldo){const cc={...cfgContas()};cc[conta]={...(cc[conta]||{ativa:true}),extrato:X.saldo.v,...(cc[conta]?.saldo==null?{saldo:X.saldo.v,data:X.saldo.data}:{})};patch.contas=cc}
     setCfg(patch);dlg.close();render();toast(`Extrato conciliado: ${nb} baixa(s), ${nn} novo(s), ${nj} já lançado(s)`);
   };
