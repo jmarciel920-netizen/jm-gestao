@@ -5537,7 +5537,9 @@ function ofxPartes(memo){
 }
 function ofxDescPadrao(t){const P=ofxPartes(t.memo);return (P.nome?(P.op+' – '+P.nome):String(t.memo||'')).slice(0,60)}
 const OFX_STOP=/^(ltda|eireli|comercio|servicos|servico|industria|empresa|construcoes|construcao|recebimento|pagamento|santos|silva|souza|oliveira|pereira|ferreira|almeida|costa|rodrigues|lima|gomes|ribeiro|martins|carvalho|alves)$/;
-const ofxPagCli=t=>{const P=ofxPartes(t.memo);return P.nome?((cfg().ofxPag||{})[normDesc(P.nome)]||''):''};
+const ofxPagCli=t=>{const P=ofxPartes(t.memo);if(!P.nome)return'';const mp=cfg().ofxPag||{},n=normDesc(P.nome);if(mp[n])return mp[n];
+  /* chave curta (ex.: "sebastiao dias") vale se todas as palavras dela estão no nome do banco; a mais longa ganha */
+  const ws=n.split(' ');const k=Object.keys(mp).filter(k=>k.split(' ').every(w=>ws.includes(w))).sort((a,b)=>b.length-a.length)[0];return k?mp[k]:''};
 function ofxNomeConfere(t,m){const P=ofxPartes(t.memo);if(!P.nome)return true;const pc=ofxPagCli(t);if(pc&&clienteDe(m)===pc)return true;
   const c=cliById(clienteDe(m));const alvo=[m.descricao,c?.nome,c?.razao_social].filter(Boolean).map(normDesc).join(' ');
   const ws=normDesc(P.nome).split(' ').filter(w=>w.length>=4&&!OFX_STOP.test(w));return !ws.length||ws.some(w=>alvo.includes(w))}
