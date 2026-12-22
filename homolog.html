@@ -649,10 +649,20 @@ function findMov(id){for(const ym in S.mov){const m=S.mov[ym].itens.find(x=>x.id
 /* ================= data: orçamento ================= */
 const O=ano=>S.orc[ano];
 const linhas=(ano,tipo)=>(O(ano)?.linhas||[]).filter(l=>l.tipo===tipo);
-function realCat(ano,tipo,cat,k){const n=idx()[ano]?.[tipo]?.[cat];return n?n[k].slice():Z()}
+/* vínculo por descrição: "Empréstimo::cartão" pega só os lançamentos do grupo Empréstimo cuja descrição contém "cartão";
+   "Empréstimo::*" pega o resto do grupo. Quando duas regras servem, vale o termo mais longo. */
+const vBase=c=>String(c).split('::')[0];
+const vFmt=c=>{const [g,t]=String(c).split('::');return t==null?g:t==='*'?g+' (demais)':g+' ('+t.split('|').join(', ')+')'};
+function vDono(ano,tipo,g,desc){const dn=normDesc(desc);let best=null,bl=-1,rest=null;
+  for(const l of (O(ano)?.linhas||[]))if(l.tipo===tipo)for(const v of l.vinculos||[]){if(!v.startsWith(g+'::'))continue;const t=v.slice(g.length+2);
+    if(t==='*'){rest=v;continue}for(const w of t.split('|')){const nw=normDesc(w);if(nw&&dn.includes(nw)&&nw.length>bl){bl=nw.length;best=v}}}
+  return best||rest}
+function vincD(ano,tipo,c){const g=vBase(c),n=idx()[ano]?.[tipo]?.[g];if(!n)return{};if(g===c)return n.d;const o={};for(const d in n.d)if(vDono(ano,tipo,g,d)===c)o[d]=n.d[d];return o}
+function realCat(ano,tipo,cat,k){if(!String(cat).includes('::')){const n=idx()[ano]?.[tipo]?.[cat];return n?n[k].slice():Z()}
+  const o=Z();for(const v of Object.values(vincD(ano,tipo,cat)))for(let i=0;i<12;i++)o[i]+=v[k][i];return o}
 function realVinc(ano,tipo,vinc,k){const o=Z();for(const c of vinc||[]){const a=realCat(ano,tipo,c,k);for(let i=0;i<12;i++)o[i]+=a[i]}return o}
 function catsReal(tipo){const s=new Set();for(const y in idx())for(const c in (idx()[y][tipo]||{}))s.add(c);return[...s].sort((a,b)=>a.localeCompare(b,'pt-BR'))}
-function vincSet(ano,tipo){const s=new Set();linhas(ano,tipo).forEach(l=>(l.vinculos||[]).forEach(c=>s.add(c)));return s}
+function vincSet(ano,tipo){const s=new Set();linhas(ano,tipo).forEach(l=>(l.vinculos||[]).forEach(c=>s.add(vBase(c))));return s}
 function foraOrc(ano,tipo){
   const vs=vincSet(ano,tipo);const out=[];
   for(const c in (idx()[ano]?.[tipo]||{})){if(vs.has(c))continue;const A=realCat(ano,tipo,c,'r'),P=realCat(ano,tipo,c,'p');if(sum(A)+sum(P)>0)out.push({id:'cat:'+c,tipo,nome:c,grupo:'Fora do orçamento',vinculos:[c],valores:Z(),fora:true})}
@@ -1104,6 +1114,7 @@ function vOrcCompBase(){
   <div class="bar-tools">
     ${orcSub()}
     ${refSelect()}
+    ${orcAgrBtns()}
     <label>Meses seguintes pelo <select data-act="futuro">
       <option value="orcado"${S.futuro==='orcado'?' selected':''}>orçado</option>
       <option value="agendado"${S.futuro==='agendado'?' selected':''}>agendado</option>
@@ -1184,6 +1195,7 @@ function tabela(ano,tipo,tot){
       const gm=ls.filter(x=>x.grupo===grp).map(x=>metr(ano,x));const g=k=>gm.reduce((s,m)=>s+m[k],0);
       rows+=`<tr class="ghead"><td>${esc(grp||'Sem grupo')}</td>${R>=0?`<td class="gl">${num(g('bM'))}</td><td>${num(g('aM'))}</td><td></td><td class="gl">${num(g('bY'))}</td><td>${num(g('aY'))}</td><td>${pct(g('aY')/g('bY'))}</td>`:''}<td class="gl">${num(g('bAno'))}</td><td>${num(g('proj'))}</td></tr>`;
     }
+    if(orcAgr())continue;
     const m=metr(ano,l);let sub='';
     if(l.modo==='sazonal'&&m.bAno>0){const esp=R>=0?m.bY/m.bAno:0,real=m.aAno/m.bAno;
       sub=`<div class="season"><span class="track"><span class="fill" style="width:${Math.min(100,real*100)}%"></span><span class="mark" style="left:${Math.min(100,esp*100)}%"></span></span>${pct(real)} da temporada, esperado ${pct(esp)}</div>`}
@@ -1218,7 +1230,8 @@ function vOrcEdit(){
     <button class="btn" data-act="carteira">${ic('clientes')}Honorários pela carteira</button>
     <button class="btn" data-act="novoAno">Criar outro ano a partir deste</button>
   </div>
-  <p class="hint">Digite direto nas células ou clique no nome da linha para usar valor fixo mensal (com 13º honorário e reajuste) ou curva sazonal.</p>
+  <div class="bar-tools">${orcAgrBtns()}</div>
+  <p class="hint">Digite direto nas células ou clique no nome da linha para usar valor fixo mensal (com 13º honorário e reajuste) ou curva sazonal. Agrupado mostra só o total de cada grupo; para editar, volte ao Detalhado.</p>
   ${grid(ano,'receita')}
   ${grid(ano,'despesa')}
   <h2 class="sec">Resultado orçado</h2>
@@ -1239,14 +1252,18 @@ function vinculosPendentes(ano){
   ${out.map(([t,c])=>`<tr><td>${esc(c)}</td><td class="l">${t}</td><td class="l"><select data-act="vinc" data-tipo="${t}" data-cat="${esc(c)}" aria-label="Linha para ${esc(c)}"><option value="">fora do orçamento</option>${linhas(ano,t).map(l=>`<option value="${esc(l.id)}">${esc(l.nome)}</option>`).join('')}</select></td></tr>`).join('')}
   </tbody></table></div>`;
 }
+function orcAgr(){try{return localStorage.getItem('jm_orcAgr')==='1'}catch(e){return false}}
+if(!EQUIPE)main.addEventListener('click',e=>{const b=e.target.closest('[data-act="orcAgr"]');if(!b)return;e.preventDefault();try{localStorage.setItem('jm_orcAgr',b.dataset.v)}catch(_){}render()});
+const orcAgrBtns=()=>`<div class="subtabs" role="group" aria-label="Visão das linhas"><button data-act="orcAgr" data-v="0" aria-pressed="${!orcAgr()}">Detalhado</button><button data-act="orcAgr" data-v="1" aria-pressed="${orcAgr()}">Agrupado</button></div>`;
+function gridGrupos(ls){const o=[];for(const l of ls){let g=o.find(x=>x.g===(l.grupo||''));if(!g)o.push(g={g:l.grupo||'',ls:[]});g.ls.push(l)}return o}
 function grid(ano,tipo){
   const ls=linhas(ano,tipo);const t=Z();ls.forEach(l=>l.valores.forEach((v,i)=>t[i]+=+v||0));
   const chip=l=>l.modo==='sazonal'?'<span class="chip saz">sazonal</span>':l.modo==='fixo'?'<span class="chip fixo">fixo</span>':l.modo==='carteira'?'<span class="chip info">carteira</span>':'';
   return `<h2 class="sec"><span class="dot" style="background:var(--${tipo==='receita'?'rec':'des'})"></span>${tipo==='receita'?'Receitas':'Despesas'}</h2>
   <div class="tscroll"><table class="grid"><thead><tr><th>Linha</th>${MESES.map(m=>`<th>${m}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-  ${ls.map(l=>`<tr><td><button class="linkbtn" data-act="editar" data-id="${esc(l.id)}">${esc(l.nome)}</button>${chip(l)}<div class="muted" style="font-size:12px">${esc(l.grupo||'')}</div></td>
+  ${gridGrupos(ls).map(G=>{const gt=Z();G.ls.forEach(l=>l.valores.forEach((v,i)=>gt[i]+=+v||0));const gh=`<tr class="ghead"><td>${esc(G.g||'Sem grupo')}${orcAgr()?` <span class="muted" style="font-size:12px;font-weight:400">(${G.ls.length} linha${G.ls.length>1?'s':''})</span>`:''}</td>${gt.map(v=>`<td style="padding-right:10px">${num(v)}</td>`).join('')}<td class="tot">${num(sum(gt))}</td></tr>`;return gh+(orcAgr()?'':G.ls.map(l=>`<tr><td><button class="linkbtn" data-act="editar" data-id="${esc(l.id)}">${esc(l.nome)}</button>${chip(l)}</td>
     ${l.valores.map((v,i)=>`<td><input class="cell" inputmode="decimal" aria-label="${esc(l.nome)} ${MESES_L[i]}" data-id="${esc(l.id)}" data-m="${i}" value="${numIn(v)}"></td>`).join('')}
-    <td class="tot">${num(sum(l.valores))}</td></tr>`).join('')||`<tr><td colspan="14" class="muted">Nenhuma linha ainda.</td></tr>`}
+    <td class="tot">${num(sum(l.valores))}</td></tr>`).join(''))}).join('')||`<tr><td colspan="14" class="muted">Nenhuma linha ainda.</td></tr>`}
   <tr class="total"><td>Total</td>${t.map(v=>`<td style="padding-right:10px">${num(v)}</td>`).join('')}<td class="tot">${num(sum(t))}</td></tr>
   </tbody></table></div>`;
 }
@@ -1340,10 +1357,10 @@ function openDetalhe(id,tipo){
     <defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--${cor}-soft)"/><line x1="0" y1="0" x2="0" y2="5" stroke="var(--${cor})" stroke-width="1.5"/></pattern></defs>
     <line x1="${padX}" x2="${W-padX}" y1="${H-24}" y2="${H-24}" stroke="var(--line-strong)"/>${bars}</svg>`;
   const descs={};
-  for(const c of l.vinculos||[]){const n=idx()[ano]?.[tipo]?.[c];if(!n)continue;for(const d in n.d){const t=descs[d]||(descs[d]={r:Z(),p:Z()});for(let i=0;i<12;i++){t.r[i]+=n.d[d].r[i];t.p[i]+=n.d[d].p[i]}}}
+  for(const c of l.vinculos||[]){const dd=vincD(ano,tipo,c);for(const d in dd){const t=descs[d]||(descs[d]={r:Z(),p:Z()});for(let i=0;i<12;i++){t.r[i]+=dd[d].r[i];t.p[i]+=dd[d].p[i]}}}
   const ref=R<0?0:R;
   const drows=Object.entries(descs).map(([d,v])=>({d,mes:v.r[ref],pm:v.p[ref],acum:sum(v.r,0,ref)})).filter(x=>x.mes||x.pm||x.acum).sort((a,b)=>(b.mes+b.pm)-(a.mes+a.pm)||b.acum-a.acum);
-  dlg.innerHTML=`<div class="dhead"><div><h3>${esc(l.nome)}</h3><div class="muted" style="font-size:13px">${esc((l.vinculos||[]).join(', '))||'sem grupos vinculados'}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  dlg.innerHTML=`<div class="dhead"><div><h3>${esc(l.nome)}</h3><div class="muted" style="font-size:13px">${esc((l.vinculos||[]).map(vFmt).join(', '))||'sem grupos vinculados'}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
   <div class="dbody">
     <div class="fgrid" style="grid-template-columns:repeat(3,1fr);margin-bottom:10px">
       <div class="fl">Orçado no ano<strong style="color:var(--ink);font-size:18px">${brl(m.bAno)}</strong></div>
@@ -1412,7 +1429,7 @@ function renderLinha(){
       <label>Nome<input type="text" data-k="nome" value="${esc(D.nome)}" placeholder="Ex.: Honorários mensais"></label>
       <label>Grupo do orçamento<input type="text" data-k="grupo" list="grupos" value="${esc(D.grupo)}"><datalist id="grupos">${GRUPOS[t].map(g=>`<option value="${g}">`).join('')}</datalist></label>
     </div>
-    <div class="fl" style="margin-top:14px">Grupos de movimentação que alimentam o realizado desta linha
+    <div class="fl" style="margin-top:14px">Grupos de movimentação que alimentam o realizado desta linha${D.vinculos.some(c=>String(c).includes('::'))?`<div class="muted" style="font-size:12px">Também, pela descrição: ${esc(D.vinculos.filter(c=>String(c).includes('::')).map(vFmt).join('; '))}</div>`:''}
       <div class="vinc">${cats.length?cats.map(c=>`<label><input type="checkbox" data-vinc="${esc(c)}"${D.vinculos.includes(c)?' checked':''}> ${esc(c)}${donos[c]?` <small>(hoje em ${esc(donos[c])})</small>`:''}</label>`).join(''):'<span class="muted">Lance ou importe movimentações para ver os grupos.</span>'}</div>
     </div>
     <div class="seg" role="group" aria-label="Forma de orçar">
