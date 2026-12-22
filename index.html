@@ -1092,6 +1092,8 @@ function openCliBase(id,pre){
       if(c.tipo_cliente!=='PF'&&c.aniversario&&socios(c).some(s=>String(s.aniversario||'').slice(5,10)===String(c.aniversario).slice(5,10)))delete c.aniversario;
       if(c.status==='Inativo'&&!c.data_inativacao)c.data_inativacao=todayISO;if(!c0){c.treze=trezeDe(D);if(!c.natureza)c.natureza=natPadrao(c)}if(c.status==='Ativo')delete c.data_inativacao;
       Object.keys(c).forEach(k=>{if(c[k]===undefined||c[k]==='')delete c[k]});
+      {const dg=String(c.cpf_cnpj||'').replace(/\D/g,''),nn=normDesc(c.nome);const dup=clientes().find(x=>x.id!==c.id&&((dg.length>=11&&String(x.cpf_cnpj||'').replace(/\D/g,'')===dg)||normDesc(x.nome)===nn));
+        if(dup&&!confirm(`Já existe um cliente com ${dg.length>=11&&String(dup.cpf_cnpj||'').replace(/\D/g,'')===dg?'o mesmo CPF/CNPJ':'o mesmo nome'}: "${dup.nome}".\n\nCadastrar mesmo assim?`))return}
       if(!S.cad.clientes)S.cad.clientes={itens:[]};
       const arr=S.cad.clientes.itens;const i=arr.findIndex(x=>x.id===c.id);if(i>=0)arr[i]=c;else arr.push(c);
       salvar('cadastros','clientes');if(pre?.linkDesc)vincularDesc(pre.linkDesc,c.id,true);dlg.close();render();toast('Cliente salvo');
@@ -6167,7 +6169,7 @@ async function restaurarCopia(id){
   const q=await store.db.collection(`backups/${id}/docs`).get();const dados={};
   for(const d of q.docs){const x=d.data();if(!x||!x.col)continue;(dados[x.col]=dados[x.col]||{})[x.id]=x.dados}
   if(!Object.keys(dados).length){toast('Cópia vazia');return}
-  window._permitirReducaoCli=true;await snapshotDB('antes-da-restauracao-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-'));
+  window._permitirReducaoCli=true;window._permitirReducao=true;await snapshotDB('antes-da-restauracao-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-'));
   aplicarDados(dados);toast('Cópia restaurada');
 }
 function aplicarDados(dados){
@@ -6189,7 +6191,7 @@ restaurarBackup=async function(files){
   const b=r.b,quando=b.geradoEm?new Date(b.geradoEm).toLocaleString('pt-BR'):'data desconhecida';
   if(!r.temFull&&!confirm('Nenhum backup completo foi selecionado, só arquivos de atualização. Só as partes contidas neles serão restauradas. Continuar?'))return;
   if(!confirm(`Restaurar os dados de ${quando}?\n\nIsso SUBSTITUI os dados atuais (${allMovs().length} movimentações, ${clientes().length} clientes). Antes, o sistema guarda uma cópia do estado atual para você poder voltar.`))return;
-  try{window._permitirReducaoCli=true;await snapshotDB('antes-da-restauracao-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-'))}catch(e){}
+  try{window._permitirReducaoCli=true;window._permitirReducao=true;await snapshotDB('antes-da-restauracao-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-'))}catch(e){}
   aplicarDados(b.dados);toast('Backup restaurado');
 };
 /* backup baixado: tudo o que existe, inclusive obrigações, tarefas, usuários e a parte financeira */
@@ -7757,18 +7759,54 @@ main.addEventListener('change',e=>{const t=e.target,a=t.dataset&&t.dataset.act;i
 }
 
 
-/* ================= TRAVA DO CADASTRO DE CLIENTES (22/12/2026) =================
-   Nunca grava a lista de clientes antes de ela chegar do banco, nem uma lista que encolheu de repente
-   (3 ou mais clientes a menos que a última versão conhecida). Foi assim que o cadastro ficou com 1 cliente. */
-{const _svT=salvar;salvar=function(col,id){
-  if(col==='cadastros'&&id==='clientes'&&store.mode==='db'&&!EQUIPE){
-    const agora=(S.cad?.clientes?.itens||[]).length;
-    if(typeof LOADED!=='undefined'&&!LOADED.has('cadastros')){console.warn('[trava] cadastro de clientes ainda não carregou; gravação bloqueada');toast('O cadastro de clientes ainda está carregando. A alteração não foi gravada; aguarde e tente de novo.');return}
-    let antes=null;try{const hb=typeof HB!=='undefined'?HB['cadastros/clientes']:null;if(hb)antes=(JSON.parse(hb).itens||[]).length}catch(e){}
-    if(antes!=null&&antes-agora>=3&&!window._permitirReducaoCli){console.warn('[trava] cadastro de clientes encolheu de',antes,'para',agora);
-      toast(`Gravação bloqueada: o cadastro de clientes cairia de ${antes} para ${agora}. Recarregue a página; se a redução for intencional, fale com o suporte.`);return}
+/* ================= PROTEÇÃO CONTRA PERDA EM MASSA (22/12/2026) =================
+   Em 22/12 uma rotina automática gravou o cadastro de clientes antes de ele carregar e a lista ficou com 1 cliente.
+   Camadas: 1) nada é gravado numa área que ainda não chegou do banco; 2) gravação que apaga muitos itens de uma vez
+   só acontece depois de uma pergunta; 3) cliente com CPF/CNPJ ou nome repetido pede confirmação; 4) ao abrir, o sistema
+   compara com a última cópia diária e avisa se algo encolheu; 5) a cópia diária não é feita sobre dados que encolheram. */
+var _ultAcaoUsuario=0;['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{_ultAcaoUsuario=Date.now()},true));
+function protConta(o){if(!o)return 0;if(Array.isArray(o.itens))return o.itens.length;if(Array.isArray(o.linhas))return o.linhas.length;return null}
+function protNome(col,id){return col==='cadastros'&&id==='clientes'?'o cadastro de clientes':col==='tarefas'?'a lista de tarefas':col==='movimentacoes'?`os lançamentos de ${id.slice(5,7)}/${id.slice(0,4)}`:col==='orcamento'?`o orçamento de ${id}`:col==='obrigacoes'?'os registros de obrigações':col==='servicos'?`os serviços sazonais de ${id}`:`${col}/${id}`}
+function protAviso(msg,comCopias){
+  let b=document.getElementById('protAviso');if(b)b.remove();
+  b=document.createElement('div');b.id='protAviso';b.setAttribute('role','alert');
+  b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:12px;z-index:9999;background:#b91c1c;color:#fff;padding:12px 16px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:min(620px,calc(100vw - 32px));font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+  b.innerHTML=`<span style="flex:1;min-width:220px"><b>Proteção dos dados:</b> ${esc(msg)}</span>${comCopias?'<button type="button" data-p="copias" style="border:0;background:#fff;color:#b91c1c;font-weight:700;padding:6px 12px;border-radius:8px;cursor:pointer">Ver cópias de segurança</button>':''}<button type="button" data-p="x" style="border:1px solid #fff;background:transparent;color:#fff;padding:6px 12px;border-radius:8px;cursor:pointer">Fechar</button>`;
+  b.onclick=e=>{const k=e.target.dataset.p;if(k==='copias'){S.tab='cfgp';render();b.remove()}else if(k==='x')b.remove()};document.body.appendChild(b);
+}
+{const _svP=salvar;salvar=function(col,id){
+  if(store.mode==='db'&&col!=='financeiro'&&COLS[col]){
+    const key=col+'/'+id,t=COLS[col];
+    if(typeof LOADED!=='undefined'&&!LOADED.has(col)){console.warn('[proteção] bloqueado:',key,'ainda não carregou do banco');
+      toast('Os dados ainda estão carregando. A alteração não foi gravada; aguarde alguns segundos e tente de novo.');return}
+    let antes=null;try{const hb=typeof HB!=='undefined'?HB[key]:null;if(hb)antes=protConta(JSON.parse(hb))}catch(e){}
+    const agora=protConta(S[t]?.[id]);
+    if(antes!=null&&agora!=null&&!window._permitirReducao&&!window._permitirReducaoCli){
+      const perda=antes-agora,lim=(col==='cadastros'&&id==='clientes')?2:Math.max(5,Math.ceil(antes*0.3));
+      if(perda>=lim){
+        const doUsuario=Date.now()-_ultAcaoUsuario<5000;
+        const ok=confirm(`ATENÇÃO: ${doUsuario?'esta ação':'uma rotina automática'} vai reduzir ${protNome(col,id)} de ${antes} para ${agora} (${perda} a menos).\n\n${doUsuario?'É isso mesmo que você quer?':'Isso não costuma ser normal. Recomendado: Cancelar.'}\n\nOK grava · Cancelar mantém como está no banco`);
+        if(!ok){console.warn('[proteção] gravação recusada',key,antes,'->',agora);
+          try{if(HB[key])S[t][id]=JSON.parse(HB[key])}catch(e){}
+          setTimeout(()=>{try{render()}catch(e){}},0);protAviso(`a gravação que reduziria ${protNome(col,id)} de ${antes} para ${agora} foi cancelada. Nada mudou no banco.`);return}
+      }
+    }
   }
-  return _svT.apply(this,arguments)}}
+  return _svP.apply(this,arguments)}}
+/* 4) ao abrir: compara com a última cópia diária */
+async function protConferir(){
+  if(store.mode!=='db'||EQUIPE||typeof listarCopias!=='function')return;
+  try{const L=(await listarCopias()).filter(c=>String(c.id).startsWith('dia-')&&c.clientes!=null);const u=L[0];if(!u)return;
+    const nc=clientes().length,nm=allMovs().length,pc=u.clientes-nc,pm=(u.movs||0)-nm;
+    if(pc>=2||pm>=20)protAviso(`desde a cópia de ${dBR(String(u.em).slice(0,10))}, ${pc>=2?`o cadastro caiu de ${u.clientes} para ${nc} clientes`:''}${pc>=2&&pm>=20?' e ':''}${pm>=20?`os lançamentos caíram de ${u.movs} para ${nm}`:''}. Se você não apagou isso, restaure a cópia.`,true);
+  }catch(e){console.error('conferência',e)}}
+{const t=setInterval(()=>{if(typeof LOADED!=='undefined'&&['cadastros','movimentacoes'].every(c=>LOADED.has(c))){clearInterval(t);setTimeout(protConferir,4000)}},1500);setTimeout(()=>clearInterval(t),120000)}
+/* 5) a cópia diária não é feita sobre dados que encolheram */
+if(typeof copiaDiaria==='function'){const _cd=copiaDiaria;copiaDiaria=async function(){
+  try{const L=(await listarCopias()).filter(c=>String(c.id).startsWith('dia-')&&c.clientes!=null);const u=L[0];
+    if(u&&(u.clientes-clientes().length>=2||(u.movs||0)-allMovs().length>=20)){console.warn('[proteção] cópia diária adiada: dados encolheram');return}}catch(e){}
+  return _cd.apply(this,arguments)}}
+
 /* ================= LAYOUT 2027 (dez/2026): padrões de tela =================
    Só interface. Menu "Mais" nas ações do topo, filtros recolhíveis no celular, cartões que não estouram,
    alvos de toque, topo enxuto no celular e grupos recolhíveis em Obrigações. Não grava nada. */
