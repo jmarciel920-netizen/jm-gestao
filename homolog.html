@@ -1104,6 +1104,7 @@ function vOrcCompBase(){
   <div class="bar-tools">
     ${orcSub()}
     ${refSelect()}
+    <div class="subtabs" role="group" aria-label="Despesas e receitas"><button data-act="orcDet" data-v="1" aria-pressed="${orcDet()}">Detalhado</button><button data-act="orcDet" data-v="0" aria-pressed="${!orcDet()}">Agrupado</button></div>
     <label>Meses seguintes pelo <select data-act="futuro">
       <option value="orcado"${S.futuro==='orcado'?' selected':''}>orçado</option>
       <option value="agendado"${S.futuro==='agendado'?' selected':''}>agendado</option>
@@ -1116,7 +1117,7 @@ function vOrcCompBase(){
   ${tabela(ano,'receita',rec)}
   <h2 class="sec"><span class="dot" style="background:var(--des)"></span>Despesas</h2>
   ${tabela(ano,'despesa',des)}
-  <p class="hint" style="margin-top:14px">Realizado considera movimentações pagas ou recebidas, pelo mês do pagamento ou recebimento. Clique em uma linha para ver mês a mês e o detalhe por lançamento. Clique em um mês da faixa para mudar a referência.</p>`;
+  <p class="hint" style="margin-top:14px">Realizado considera movimentações pagas ou recebidas, pelo mês do pagamento ou recebimento. Clique em uma linha para ver mês a mês e o detalhe por lançamento. No modo Detalhado, cada despesa ou receita aparece embaixo da sua linha, com o realizado do mês, o acumulado e o total do ano (coluna Projeção). Clique em um mês da faixa para mudar a referência.</p>`;
 }
 /* Orçado x realizado: blocos extras, na ordem de registro */
 const ORC_POS=[];
@@ -1171,6 +1172,22 @@ function kpisOrc(rec,des){
   </section>
   ${rec.pendAtr>0?`<p class="hint">Há ${brl(rec.pendAtr)} em receitas com vencimento ${ate} ainda não recebidas.</p>`:''}`;
 }
+/* Orçamento: cada despesa/receita separada embaixo da linha (modo Detalhado) */
+function orcDet(){try{return localStorage.getItem('jm_orcDet')!=='0'}catch(e){return true}}
+function orcSubRows(ano,tipo,l){
+  const R=S.ref,Y=idx()[ano]?.[tipo]||{},mult=(l.vinculos||[]).length>1,mp=new Map();
+  for(const c of l.vinculos||[])for(const [d,v] of Object.entries(Y[c]?.d||{})){
+    const k=(mult?c+'|':'')+normDesc(d);const x=mp.get(k)||{nome:d,cat:mult?c:'',A:Z(),P:Z()};
+    for(let i=0;i<12;i++){x.A[i]+=v.r[i];x.P[i]+=v.p[i]}mp.set(k,x)}
+  let it=[...mp.values()].map(x=>({...x,aM:R>=0?x.A[R]:0,aY:R>=0?sum(x.A,0,R):0,aAno:sum(x.A),pAno:sum(x.P)})).filter(x=>x.aAno+x.pAno>0);
+  if(it.length<2&&!mult)return'';
+  it.sort((a,b)=>(b.aY-a.aY)||(b.aAno-a.aAno)||a.nome.localeCompare(b.nome,'pt-BR'));
+  const MAX=15;if(it.length>MAX){const resto=it.slice(MAX);it=it.slice(0,MAX);
+    it.push({nome:`Demais ${resto.length} itens`,cat:'',aM:resto.reduce((s,x)=>s+x.aM,0),aY:resto.reduce((s,x)=>s+x.aY,0),aAno:resto.reduce((s,x)=>s+x.aAno,0)})}
+  const z=v=>Math.abs(v)<0.005?'<span class="muted">—</span>':num(v);
+  return it.map(x=>`<tr class="orc-sub"><td style="padding-left:28px;font-size:13px;color:var(--fg2,inherit)">${esc(x.nome)}${x.cat?` <span class="muted" style="font-size:11px">· ${esc(x.cat)}</span>`:''}</td>${R>=0?`<td class="gl"></td><td style="font-size:13px">${z(x.aM)}</td><td></td><td class="gl"></td><td style="font-size:13px">${z(x.aY)}</td><td></td>`:''}<td class="gl"></td><td style="font-size:13px" title="Realizado no ano">${z(x.aAno)}</td></tr>`).join('');
+}
+if(!EQUIPE)main.addEventListener('click',e=>{const b=e.target.closest('[data-act="orcDet"]');if(!b)return;e.preventDefault();try{localStorage.setItem('jm_orcDet',b.dataset.v)}catch(_){}render()});
 function tabela(ano,tipo,tot){
   const R=S.ref,ls=linhasPainel(ano,tipo);
   if(!ls.length)return `<p class="hint">Nenhuma linha de ${tipo} neste ano.</p>`;
@@ -1192,6 +1209,7 @@ function tabela(ano,tipo,tot){
       <td><span class="lname">${esc(l.nome)}</span>${chip}${sub}</td>
       ${R>=0?`<td class="gl">${num(m.bM)}</td><td>${num(m.aM)}</td>${dcell(m.aM-m.bM)}<td class="gl">${num(m.bY)}</td><td>${num(m.aY)}</td><td class="${m.bY?(fav(m.aY-m.bY)?'pos':'neg'):'muted'}">${m.bY?pct(m.aY/m.bY):'—'}</td>`:''}
       <td class="gl">${num(m.bAno)}</td><td>${num(m.proj)}</td></tr>`;
+    if(orcDet())rows+=orcSubRows(ano,tipo,l);
   }
   rows+=`<tr class="total"><td>Total de ${tipo}s</td>${R>=0?`<td class="gl">${num(tot.bM)}</td><td>${num(tot.aM)}</td>${dcell(tot.aM-tot.bM)}<td class="gl">${num(tot.bY)}</td><td>${num(tot.aY)}</td><td>${pct(tot.aY/tot.bY)}</td>`:''}<td class="gl">${num(tot.bAno)}</td><td>${num(tot.proj)}</td></tr>`;
   return `<div class="tscroll"><table${R>=0?' data-mkeep="0,5,6,8"':''}><thead>
