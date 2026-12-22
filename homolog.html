@@ -1115,6 +1115,7 @@ function vOrcCompBase(){
     ${orcSub()}
     ${refSelect()}
     ${orcAgrBtns()}
+    ${(O(S.ano)?.linhas||[]).some(l=>l.oculta)?orcOcultasBtns().replace(/<button class="btn small" data-act="orcOcultarZeradas">.*?<\/button>/,''):''}
     <label>Meses seguintes pelo <select data-act="futuro">
       <option value="orcado"${S.futuro==='orcado'?' selected':''}>orçado</option>
       <option value="agendado"${S.futuro==='agendado'?' selected':''}>agendado</option>
@@ -1195,7 +1196,7 @@ function tabela(ano,tipo,tot){
       const gm=ls.filter(x=>x.grupo===grp).map(x=>metr(ano,x));const g=k=>gm.reduce((s,m)=>s+m[k],0);
       rows+=`<tr class="ghead"><td>${esc(grp||'Sem grupo')}</td>${R>=0?`<td class="gl">${num(g('bM'))}</td><td>${num(g('aM'))}</td><td></td><td class="gl">${num(g('bY'))}</td><td>${num(g('aY'))}</td><td>${pct(g('aY')/g('bY'))}</td>`:''}<td class="gl">${num(g('bAno'))}</td><td>${num(g('proj'))}</td></tr>`;
     }
-    if(orcAgr())continue;
+    if(orcAgr()||orcEsconde(ano,l))continue;
     const m=metr(ano,l);let sub='';
     if(l.modo==='sazonal'&&m.bAno>0){const esp=R>=0?m.bY/m.bAno:0,real=m.aAno/m.bAno;
       sub=`<div class="season"><span class="track"><span class="fill" style="width:${Math.min(100,real*100)}%"></span><span class="mark" style="left:${Math.min(100,esp*100)}%"></span></span>${pct(real)} da temporada, esperado ${pct(esp)}</div>`}
@@ -1230,7 +1231,7 @@ function vOrcEdit(){
     <button class="btn" data-act="carteira">${ic('clientes')}Honorários pela carteira</button>
     <button class="btn" data-act="novoAno">Criar outro ano a partir deste</button>
   </div>
-  <div class="bar-tools">${orcAgrBtns()}</div>
+  <div class="bar-tools">${orcAgrBtns()}${orcOcultasBtns()}</div>
   <p class="hint">Digite direto nas células ou clique no nome da linha para usar valor fixo mensal (com 13º honorário e reajuste) ou curva sazonal. Agrupado mostra só o total de cada grupo; para editar, volte ao Detalhado.</p>
   ${grid(ano,'receita')}
   ${grid(ano,'despesa')}
@@ -1255,13 +1256,28 @@ function vinculosPendentes(ano){
 function orcAgr(){try{return localStorage.getItem('jm_orcAgr')==='1'}catch(e){return false}}
 if(!EQUIPE)main.addEventListener('click',e=>{const b=e.target.closest('[data-act="orcAgr"]');if(!b)return;e.preventDefault();try{localStorage.setItem('jm_orcAgr',b.dataset.v)}catch(_){}render()});
 const orcAgrBtns=()=>`<div class="subtabs" role="group" aria-label="Visão das linhas"><button data-act="orcAgr" data-v="0" aria-pressed="${!orcAgr()}">Detalhado</button><button data-act="orcAgr" data-v="1" aria-pressed="${orcAgr()}">Agrupado</button></div>`;
+function orcVerOcultas(){try{return localStorage.getItem('jm_orcOcultas')==='1'}catch(e){return false}}
+const orcTemMov=(ano,l)=>{const t=l.tipo;return sum(realVinc(ano,t,l.vinculos,'r'))+sum(realVinc(ano,t,l.vinculos,'p'))>0.004};
+const orcEsconde=(ano,l)=>l.oculta&&!orcVerOcultas()&&!orcTemMov(ano,l);
+if(!EQUIPE)main.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act="orcOcultar"],[data-act="orcVerOcultas"],[data-act="orcOcultarZeradas"]');if(!b)return;e.preventDefault();
+  const a=b.dataset.act,doc=O(S.ano);
+  if(a==='orcVerOcultas'){try{localStorage.setItem('jm_orcOcultas',orcVerOcultas()?'0':'1')}catch(_){}render();return}
+  if(!doc)return;
+  if(a==='orcOcultar'){const l=doc.linhas.find(x=>x.id===b.dataset.id);if(!l)return;l.oculta=!l.oculta;if(!l.oculta)delete l.oculta;S._acao=`${l.oculta?'Ocultou':'Mostrou'} a linha "${l.nome}" do orçamento`;salvar('orcamento',S.ano);render();toast(l.oculta?`"${l.nome}" ocultada. Volta a aparecer sozinha se tiver lançamento.`:`"${l.nome}" visível de novo`);return}
+  if(a==='orcOcultarZeradas'){const zs=doc.linhas.filter(l=>!l.oculta&&sum((l.valores||[]).map(v=>+v||0))<0.005&&!orcTemMov(S.ano,l));
+    if(!zs.length){toast('Nenhuma linha zerada para ocultar');return}
+    if(!confirm(`Ocultar ${zs.length} linha(s) sem valor orçado e sem lançamento em ${S.ano}?\n\n${zs.map(l=>l.nome).join(', ')}`))return;
+    zs.forEach(l=>l.oculta=true);S._acao=`Ocultou ${zs.length} linhas zeradas do orçamento`;salvar('orcamento',S.ano);render();toast(`${zs.length} linha(s) ocultadas`)}
+});
+const orcOcultasBtns=()=>{const n=(O(S.ano)?.linhas||[]).filter(l=>l.oculta).length;return `<button class="btn small" data-act="orcOcultarZeradas">Ocultar linhas sem valor</button>${n?`<button class="btn small" data-act="orcVerOcultas">${orcVerOcultas()?'Esconder':'Mostrar'} ocultas (${n})</button>`:''}`};
 function gridGrupos(ls){const o=[];for(const l of ls){let g=o.find(x=>x.g===(l.grupo||''));if(!g)o.push(g={g:l.grupo||'',ls:[]});g.ls.push(l)}return o}
 function grid(ano,tipo){
   const ls=linhas(ano,tipo);const t=Z();ls.forEach(l=>l.valores.forEach((v,i)=>t[i]+=+v||0));
   const chip=l=>l.modo==='sazonal'?'<span class="chip saz">sazonal</span>':l.modo==='fixo'?'<span class="chip fixo">fixo</span>':l.modo==='carteira'?'<span class="chip info">carteira</span>':'';
   return `<h2 class="sec"><span class="dot" style="background:var(--${tipo==='receita'?'rec':'des'})"></span>${tipo==='receita'?'Receitas':'Despesas'}</h2>
   <div class="tscroll"><table class="grid"><thead><tr><th>Linha</th>${MESES.map(m=>`<th>${m}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-  ${gridGrupos(ls).map(G=>{const gt=Z();G.ls.forEach(l=>l.valores.forEach((v,i)=>gt[i]+=+v||0));const gh=`<tr class="ghead"><td>${esc(G.g||'Sem grupo')}${orcAgr()?` <span class="muted" style="font-size:12px;font-weight:400">(${G.ls.length} linha${G.ls.length>1?'s':''})</span>`:''}</td>${gt.map(v=>`<td style="padding-right:10px">${num(v)}</td>`).join('')}<td class="tot">${num(sum(gt))}</td></tr>`;return gh+(orcAgr()?'':G.ls.map(l=>`<tr><td><button class="linkbtn" data-act="editar" data-id="${esc(l.id)}">${esc(l.nome)}</button>${chip(l)}</td>
+  ${gridGrupos(ls).map(G=>{const gt=Z();G.ls.forEach(l=>l.valores.forEach((v,i)=>gt[i]+=+v||0));const gh=`<tr class="ghead"><td>${esc(G.g||'Sem grupo')}${orcAgr()?` <span class="muted" style="font-size:12px;font-weight:400">(${G.ls.length} linha${G.ls.length>1?'s':''})</span>`:''}</td>${gt.map(v=>`<td style="padding-right:10px">${num(v)}</td>`).join('')}<td class="tot">${num(sum(gt))}</td></tr>`;return gh+(orcAgr()?'':G.ls.filter(l=>!orcEsconde(ano,l)).map(l=>`<tr${l.oculta?' style="opacity:.55"':''}><td><button class="linkbtn" data-act="editar" data-id="${esc(l.id)}">${esc(l.nome)}</button>${chip(l)} <button class="linkbtn" data-act="orcOcultar" data-id="${esc(l.id)}" title="${l.oculta?'Mostrar esta linha':'Ocultar esta linha'}" style="font-size:11px;color:var(--muted);margin-left:6px">${l.oculta?'mostrar':'ocultar'}</button></td>
     ${l.valores.map((v,i)=>`<td><input class="cell" inputmode="decimal" aria-label="${esc(l.nome)} ${MESES_L[i]}" data-id="${esc(l.id)}" data-m="${i}" value="${numIn(v)}"></td>`).join('')}
     <td class="tot">${num(sum(l.valores))}</td></tr>`).join(''))}).join('')||`<tr><td colspan="14" class="muted">Nenhuma linha ainda.</td></tr>`}
   <tr class="total"><td>Total</td>${t.map(v=>`<td style="padding-right:10px">${num(v)}</td>`).join('')}<td class="tot">${num(sum(t))}</td></tr>
