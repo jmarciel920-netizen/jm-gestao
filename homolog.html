@@ -1236,7 +1236,8 @@ function vOrcEdit(){
     <button class="btn" data-act="carteira">${ic('clientes')}Honorários pela carteira</button>
     <button class="btn" data-act="novoAno">Criar outro ano a partir deste</button>
   </div>
-  <p class="hint">Digite direto nas células ou clique no nome da linha para usar valor fixo mensal (com 13º honorário e reajuste) ou curva sazonal.</p>
+  <div class="bar-tools" style="margin-top:-4px"><div class="subtabs" role="group" aria-label="Despesas e receitas"><button data-act="orcDet" data-v="1" aria-pressed="${orcDet()}">Detalhado</button><button data-act="orcDet" data-v="0" aria-pressed="${!orcDet()}">Agrupado</button></div></div>
+  <p class="hint">Digite direto nas células ou clique no nome da linha para usar valor fixo mensal (com 13º honorário e reajuste) ou curva sazonal. No modo Detalhado, embaixo de cada linha aparece o que a compõe: os valores de cada mês são o que já está lançado ou agendado em ${ano}, e o texto cinza mostra quanto foi gasto em ${ano-1}.</p>
   ${grid(ano,'receita')}
   ${grid(ano,'despesa')}
   <h2 class="sec">Resultado orçado</h2>
@@ -1257,6 +1258,26 @@ function vinculosPendentes(ano){
   ${out.map(([t,c])=>`<tr><td>${esc(c)}</td><td class="l">${t}</td><td class="l"><select data-act="vinc" data-tipo="${t}" data-cat="${esc(c)}" aria-label="Linha para ${esc(c)}"><option value="">fora do orçamento</option>${linhas(ano,t).map(l=>`<option value="${esc(l.id)}">${esc(l.nome)}</option>`).join('')}</select></td></tr>`).join('')}
   </tbody></table></div>`;
 }
+/* Editar orçamento: composição de cada linha (agendado no ano + referência do ano anterior) */
+function orcEditSub(ano,tipo,l){
+  const vs=l.vinculos||[];if(!vs.length)return'';
+  const Y=idx()[ano]?.[tipo]||{},Y0=idx()[ano-1]?.[tipo]||{},porCat=vs.length>1,mp=new Map();
+  const add=(k,nome,cat,ag,ant)=>{const x=mp.get(k)||{nome,cat,ag:Z(),ant:0};if(ag)for(let i=0;i<12;i++)x.ag[i]+=ag[i];x.ant+=ant||0;mp.set(k,x)};
+  for(const c of vs){
+    if(porCat){const n=Y[c],n0=Y0[c];const ag=n?n.r.map((v,i)=>v+n.p[i]):null;add(c,c,'',ag,n0?sum(n0.r):0)}
+    else{for(const [d,v] of Object.entries(Y[c]?.d||{}))add(normDesc(d),d,'',v.r.map((x,i)=>x+v.p[i]),0);
+         for(const [d,v] of Object.entries(Y0[c]?.d||{}))add(normDesc(d),d,'',null,sum(v.r))}
+  }
+  let it=[...mp.values()].filter(x=>sum(x.ag)+x.ant>0.004);
+  if(!it.length)return`<tr class="orc-sub"><td colspan="14" class="muted" style="padding-left:28px;font-size:12px">Nada lançado nem agendado nestes grupos: ${esc(vs.join(', '))}</td></tr>`;
+  it.sort((a,b)=>(sum(b.ag)-sum(a.ag))||(b.ant-a.ant)||a.nome.localeCompare(b.nome,'pt-BR'));
+  const MAX=20;if(it.length>MAX){const r=it.slice(MAX);it=it.slice(0,MAX);const ag=Z();r.forEach(x=>x.ag.forEach((v,i)=>ag[i]+=v));it.push({nome:`Demais ${r.length} itens`,ag,ant:r.reduce((s,x)=>s+x.ant,0)})}
+  const tAg=Z();it.forEach(x=>x.ag.forEach((v,i)=>tAg[i]+=v));
+  const cel=v=>`<td style="font-size:12px;color:var(--muted,#888);text-align:right;padding-right:10px">${Math.abs(v)<0.005?'':num(v)}</td>`;
+  const rows=it.map(x=>`<tr class="orc-sub"><td style="padding-left:28px;font-size:13px">${esc(x.nome)}${x.ant>0.004?`<div class="muted" style="font-size:11px">${ano-1}: ${brl2(x.ant)} no ano (${brl2(x.ant/12)}/mês)</div>`:''}</td>${x.ag.map(cel).join('')}<td class="tot" style="font-size:12px">${sum(x.ag)>0.004?num(sum(x.ag)):''}</td></tr>`).join('');
+  const dif=l.valores.map((v,i)=>(+v||0)-tAg[i]);
+  return rows+(sum(tAg)>0.004?`<tr class="orc-sub"><td style="padding-left:28px;font-size:12px" class="muted">Orçado − já agendado</td>${dif.map(v=>`<td style="font-size:12px;text-align:right;padding-right:10px" class="${v<-0.004?'neg':'muted'}">${Math.abs(v)<0.005?'0':num(v)}</td>`).join('')}<td class="tot" style="font-size:12px">${num(sum(dif))}</td></tr>`:'');
+}
 function grid(ano,tipo){
   const ls=linhas(ano,tipo);const t=Z();ls.forEach(l=>l.valores.forEach((v,i)=>t[i]+=+v||0));
   const chip=l=>l.modo==='sazonal'?'<span class="chip saz">sazonal</span>':l.modo==='fixo'?'<span class="chip fixo">fixo</span>':l.modo==='carteira'?'<span class="chip info">carteira</span>':'';
@@ -1264,7 +1285,7 @@ function grid(ano,tipo){
   <div class="tscroll"><table class="grid"><thead><tr><th>Linha</th>${MESES.map(m=>`<th>${m}</th>`).join('')}<th>Total</th></tr></thead><tbody>
   ${ls.map(l=>`<tr><td><button class="linkbtn" data-act="editar" data-id="${esc(l.id)}">${esc(l.nome)}</button>${chip(l)}<div class="muted" style="font-size:12px">${esc(l.grupo||'')}</div></td>
     ${l.valores.map((v,i)=>`<td><input class="cell" inputmode="decimal" aria-label="${esc(l.nome)} ${MESES_L[i]}" data-id="${esc(l.id)}" data-m="${i}" value="${numIn(v)}"></td>`).join('')}
-    <td class="tot">${num(sum(l.valores))}</td></tr>`).join('')||`<tr><td colspan="14" class="muted">Nenhuma linha ainda.</td></tr>`}
+    <td class="tot">${num(sum(l.valores))}</td></tr>${orcDet()?orcEditSub(ano,tipo,l):''}`).join('')||`<tr><td colspan="14" class="muted">Nenhuma linha ainda.</td></tr>`}
   <tr class="total"><td>Total</td>${t.map(v=>`<td style="padding-right:10px">${num(v)}</td>`).join('')}<td class="tot">${num(sum(t))}</td></tr>
   </tbody></table></div>`;
 }
