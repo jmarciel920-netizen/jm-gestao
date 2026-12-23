@@ -7813,6 +7813,51 @@ if(typeof copiaDiaria==='function'){const _cd=copiaDiaria;copiaDiaria=async func
     if(u&&(u.clientes-clientes().length>=2||(u.movs||0)-allMovs().length>=20)){console.warn('[proteção] cópia diária adiada: dados encolheram');return}}catch(e){}
   return _cd.apply(this,arguments)}}
 
+/* ================= MOVIMENTAÇÕES NO FORMATO DE EXTRATO (23/12/2026) =================
+   Mesma lógica do app do banco: dia a dia, mais recente primeiro, com o saldo depois de cada lançamento. */
+function extContaPadrao(){const cs=contasInfo().filter(c=>c.ativa!==false&&c.nome!==SEM_CONTA);return S.mConta||cfg().contaPadrao||(cs.find(c=>/sicredi/i.test(c.nome))||cs[0]||{}).nome||''}
+function vMovExtrato(){
+  const conta=extContaPadrao(),[y,mo]=S.mym.split('-').map(Number);
+  const per=S.mPer&&S.mPer.de&&S.mPer.ate?S.mPer:null;
+  const de=per?per.de:`${S.mym}-01`,ate=per?per.ate:`${S.mym}-${String(new Date(y,mo,0).getDate()).padStart(2,'0')}`;
+  const L=[];
+  for(const m of allMovs()){if(m.status!=='Pago'||contaDe(m)!==conta)continue;const d=dCaixa(m);if(d<de||d>ate)continue;L.push({d,id:m.id,ef:fluxoPago(m),desc:m.descricao,cli:cliById(clienteDe(m)),gr:m.grupo,m})}
+  for(const t of transfs()){const f=fluxoTransf(t,conta);if(!f||t.data<de||t.data>ate)continue;L.push({d:t.data,ef:f,desc:f>0?`Transferência de ${t.de}`:`Transferência para ${t.para}`,gr:'Transferência'})}
+  L.sort((a,b)=>b.d.localeCompare(a.d)||(a.ef>0)-(b.ef>0));
+  const dias=[...new Set(L.map(x=>x.d))];
+  const temRef=saldoEm(conta,ate)!=null;
+  const hoje=saldoEm(conta,todayISO);
+  const MESX=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  const dLong=d=>`${+d.slice(8,10)} de ${MESX[+d.slice(5,7)-1]} de ${d.slice(0,4)}`;
+  const ent=L.filter(x=>x.ef>0).reduce((a,x)=>a+x.ef,0),sai=L.filter(x=>x.ef<0).reduce((a,x)=>a+x.ef,0);
+  let corpo='';
+  for(const d of dias){let bal=temRef?saldoEm(conta,d):null;
+    corpo+=`<h3 class="ext-dia">${dLong(d)}</h3>`;
+    for(const x of L.filter(x=>x.d===d)){
+      corpo+=`<div class="ext-l${x.id?' ext-click':''}"${x.id?` data-act="editMov" data-id="${esc(x.id)}" role="button" tabindex="0" title="Abrir lançamento"`:''}>
+        <div class="ext-t"><div class="ext-desc">${esc(x.desc)}${x.cli&&normDesc(x.cli.nome)!==normDesc(x.desc)?` <span class="cli">${esc(x.cli.nome)}</span>`:''}</div>
+        <div class="ext-sub">${esc(x.gr||'')}${bal!=null?` · Saldo: ${bal<0?'−':'+'} ${brl2(Math.abs(bal))}`:''}</div></div>
+        <div class="ext-v ${x.ef>0?'vr':'vd'}">${x.ef>0?'+':'−'} ${brl2(Math.abs(x.ef))}</div></div>`;
+      if(bal!=null)bal=r2(bal-x.ef)}
+  }
+  const contas=contasInfo().filter(c=>c.nome!==SEM_CONTA);
+  return ph('Movimentações','Formato de extrato: confira com o app do banco',`<button class="btn" data-act="ofxImport">${ic('upload')}Importar extrato (OFX)</button><button class="btn primary" data-act="novaMov">${ic('plus')}Nova movimentação</button>`)+`
+  <style>.ext-dia{margin:18px 0 6px;font-size:16px}.ext-l{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:10px 12px;border-bottom:1px solid var(--border)}.ext-click{cursor:pointer}.ext-click:hover{background:color-mix(in srgb,var(--primary) 6%,transparent)}.ext-desc{font-weight:600;text-transform:uppercase;font-size:13.5px}.ext-sub{color:var(--muted);font-size:12.5px;margin-top:3px}.ext-v{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}.ext-box{background:var(--card,#fff);border:1px solid var(--border);border-radius:12px;padding:4px 8px 8px}</style>
+  <div class="bar-tools">${extToggle()}
+    ${per?`<strong>${dBR(de)} a ${dBR(ate)}</strong>`:`<span class="monthnav"><button data-act="mPrev" aria-label="Mês anterior">‹</button><button type="button" class="mpick" data-mpick="mym" data-ym="${S.mym}" aria-haspopup="dialog" aria-expanded="false" title="Escolher mês">${MESES_L[mo-1]} ${y}</button><button data-act="mNext" aria-label="Próximo mês">›</button></span>`}
+    <select data-act="mConta" aria-label="Conta">${contas.map(c=>`<option${c.nome===conta?' selected':''}>${esc(c.nome)}</option>`).join('')}</select>
+  </div>
+  <div class="sumline"><span>Saldo atual no sistema: <b class="${hoje!=null&&hoje<0?'vd':'vr'}" style="font-size:18px">${hoje!=null?brl2(hoje):'—'}</b></span><span>Entradas no período <b class="vr">${brl2(ent)}</b></span><span>Saídas <b class="vd">${brl2(Math.abs(sai))}</b></span><span>${L.length} lançamentos</span></div>
+  ${temRef?'':`<p class="hint">Para mostrar o saldo linha a linha, informe o saldo de uma data em Contas bancárias (conta ${esc(conta)}).</p>`}
+  ${L.length?`<div class="ext-box">${corpo}</div>`:`<div class="empty"><h2 style="margin:0">Nenhum lançamento pago nesta conta no período</h2></div>`}
+  <p class="hint" style="margin-top:10px">Só entram lançamentos pagos ou recebidos nesta conta, na data do pagamento, mais as transferências entre contas. Pendentes ficam na visão Lista. Clique num lançamento para abri-lo.</p>`;
+}
+const extToggle=()=>`<div class="subtabs" role="group" aria-label="Visão"><button data-act="mVista" data-v="lista" aria-pressed="${S.mVista!=='extrato'}">Lista</button><button data-act="mVista" data-v="extrato" aria-pressed="${S.mVista==='extrato'}">Extrato da conta</button></div>`;
+try{S.mVista=localStorage.getItem('jm_mVista')||'lista'}catch(e){}
+{const _vM=vMov;vMov=function(){if(S.mVista==='extrato'&&!EQUIPE)return vMovExtrato();const h=_vM.apply(this,arguments);return EQUIPE?h:h.replace('<div class="bar-tools">','<div class="bar-tools">'+extToggle())}}
+main.addEventListener('click',e=>{const b=e.target.closest('[data-act="mVista"]');if(!b)return;e.preventDefault();S.mVista=b.dataset.v;try{localStorage.setItem('jm_mVista',S.mVista)}catch(_){}render()});
+main.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList?.contains('ext-click'))e.target.click()});
+
 /* ================= LAYOUT 2027 (dez/2026): padrões de tela =================
    Só interface. Menu "Mais" nas ações do topo, filtros recolhíveis no celular, cartões que não estouram,
    alvos de toque, topo enxuto no celular e grupos recolhíveis em Obrigações. Não grava nada. */
