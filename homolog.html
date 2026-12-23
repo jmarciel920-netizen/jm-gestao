@@ -3130,7 +3130,10 @@ function vencEm(y,mi,t){
   while(!isUtil(d))d.setDate(d.getDate()+(t.ajuste==='proximo'?1:-1));
   return isoD(d);
 }
-const aplica=(c,t)=>(t.regimes||[]).includes(c.regime)&&((c.obrig||{})[t.id]??t.padrao);
+/* obrigação ligada para o cliente; as que exigem inscrição estadual (SEDIF, DAEMS) só valem com IE preenchida */
+const obrIE=t=>!!(t&&(t.exigeIE||/sedif|daems/i.test(t.nome||''))),cliIE=c=>!!String(c.insc_estadual||'').trim();
+const obrOn=(c,t)=>{const v=(c.obrig||{})[t.id];if(v===false)return false;if(obrIE(t)&&!cliIE(c))return false;return v??t.padrao};
+const aplica=(c,t)=>(t.regimes||[]).includes(c.regime)&&obrOn(c,t);
 /* ocorrências com vencimento no mês (y, mi) */
 function obrigacoesDoMes(y,mi,incl){
   const out=[];
@@ -3192,14 +3195,18 @@ function vObrigBase(){
   ${os.length?`<div class="tscroll"><table class="cards"><thead><tr><th>Cliente</th><th class="l">Obrigação</th><th class="l">Competência</th><th class="l">Regime</th><th>Situação</th></tr></thead><tbody>${rows}</tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nada vence neste mês com esses filtros</h2><p>As obrigações são geradas pelo regime de cada cliente ativo. Ajuste quais valem para cada um na ficha do cliente.</p></div>`}
   <p class="hint" style="margin-top:10px">Prazos padrão, com fim de semana ajustado; feriados não são considerados. Confira prorrogações oficiais e ajuste em "Configurar obrigações". O controle começa em ${dBR(obgDesde())}: vencimentos anteriores não contam como atrasados.</p>`;
 }
+main.addEventListener('click',e=>{const b=e.target.closest('[data-act="obgNaoTem"]');if(!b||EQUIPE)return;e.preventDefault();e.stopPropagation();
+  const c=cliById(b.dataset.c),t=obrTpl().find(x=>x.id===b.dataset.t);if(!c||!t)return;
+  if(!confirm(`${c.nome} não tem ${t.nome}?\n\nA obrigação sai deste cliente em todos os meses. Para voltar, marque de novo na ficha do cliente.`))return;
+  c.obrig={...(c.obrig||{}),[t.id]:false};S._acao=`${t.nome} retirada de ${c.nome} (não tem a obrigação)`;salvar('cadastros','clientes');render();toast(`${t.nome} retirada de ${c.nome}`)},true);
 /* Obrigações: abas Por data/Por cliente e ajustes por perfil, na ordem de registro */
 const OBRIG_POS=[];
 function vObrig(){let h=vObrigBase();for(const f of OBRIG_POS)h=f(h);return h}
-function btnExcl(o){const ex=obgStatus(o)==='excluida';return `<button class="icon" data-act="obgExcl" data-k="${esc(o.key)}" data-y="${o.venc.slice(0,4)}" data-n="${esc(o.t.nome+', '+o.c.nome)}" aria-label="${ex?'Restaurar':'Excluir'} ${esc(o.t.nome)} de ${esc(o.c.nome)}" title="${ex?'Restaurar esta obrigação':'Excluir esta obrigação (não se aplica)'}">${ic(ex?'undo':'trash')}</button>`}
+function btnExcl(o){const ex=obgStatus(o)==='excluida';return `${EQUIPE?'':`<button class="btn small" data-act="obgNaoTem" data-c="${esc(o.c.id)}" data-t="${esc(o.t.id)}" title="Esta empresa não tem ${esc(o.t.nome)}: tirar de todos os meses" aria-label="${esc(o.c.nome)} não tem ${esc(o.t.nome)}" style="margin-left:6px;padding:2px 8px;font-size:12px">Não tem</button>`}<button class="icon" data-act="obgExcl" data-k="${esc(o.key)}" data-y="${o.venc.slice(0,4)}" data-n="${esc(o.t.nome+', '+o.c.nome)}" aria-label="${ex?'Restaurar':'Excluir'} ${esc(o.t.nome)} de ${esc(o.c.nome)}" title="${ex?'Restaurar esta obrigação':'Excluir esta obrigação (não se aplica)'}">${ic(ex?'undo':'trash')}</button>`}
 function obrigDoCliente(c){
   const ts=obrTpl().filter(t=>(t.regimes||[]).includes(c.regime));
   if(!ts.length)return'';
-  return `<div class="fl" style="margin-top:14px">Obrigações deste cliente (${esc(c.regime)})<div class="vinc">${ts.map(t=>`<label><input type="checkbox" data-obr="${t.id}"${((c.obrig||{})[t.id]??t.padrao)?' checked':''}> ${esc(t.nome)}</label>`).join('')}</div></div>`;
+  return `<div class="fl" style="margin-top:14px">Obrigações deste cliente (${esc(c.regime)})<div class="vinc">${ts.map(t=>{const semIE=obrIE(t)&&!cliIE(c);return `<label${semIE?' title="Só vale com inscrição estadual preenchida na ficha" style="opacity:.55"':''}><input type="checkbox" data-obr="${t.id}"${semIE?' disabled':''}${!semIE&&((c.obrig||{})[t.id]??t.padrao)?' checked':''}> ${esc(t.nome)}${semIE?' (sem IE)':''}</label>`}).join('')}</div></div>`;
 }
 function openObgCfg(){
   let L=JSON.parse(JSON.stringify(obrTpl())).map(t=>t.nome==='Obrigação sem nome'?{...t,nome:''}:t);
@@ -3567,7 +3574,7 @@ function openRegime(cid,modo){
 }
 /* obrigações pelo regime da competência */
 function regimeComp(c,t,comp){
-  const on=(c.obrig||{})[t.id]??t.padrao;if(!on)return null;
+  const on=obrOn(c,t);if(!on)return null;
   let ms;const q=/^(\d)T\/(\d{4})$/.exec(comp);
   if(/^\d{4}-\d{2}$/.test(comp))ms=[comp];else if(q)ms=[0,1,2].map(k=>q[2]+'-'+pad((+q[1]-1)*3+k+1));else ms=MESES.map((_,i)=>comp+'-'+pad(i+1));
   for(const ym of ms){const e=cliEm(c,ym);if(e.status!=='Inativo'&&(t.regimes||[]).includes(e.regime))return e.regime}
@@ -3898,7 +3905,7 @@ function vClientesEq(){
 }
 function openCliEqBase(id){
   const c=cliById(id);if(!c)return;
-  const ts=obrTpl().filter(t=>(t.regimes||[]).includes(c.regime)&&((c.obrig||{})[t.id]??t.padrao));
+  const ts=obrTpl().filter(t=>(t.regimes||[]).includes(c.regime)&&obrOn(c,t));
   const tar=tarefas().filter(t=>t.cliente_id===c.id&&!t.feito_em).sort((a,b)=>a.data.localeCompare(b.data));
   const h=c.historico&&c.historico.length>1?c.historico:null;
   dlg.innerHTML=`<div class="dhead"><div><h3>${esc(c.nome)}</h3><div class="muted" style="font-size:13px">${esc(regTxt(c))}${c.desde?`, cliente desde ${mesAno(c.desde)}`:''}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
@@ -5140,7 +5147,7 @@ const temIE=c=>!!String(c.insc_estadual||'').trim();
 /* empresas sem IE que ainda têm SEDIF/DAEMS ligados e sem decisão */
 function semIEcomObrig(){
   const ts=obrTpl().filter(exigeIE);if(!ts.length)return[];
-  return clientes().filter(c=>c.status==='Ativo'&&!temIE(c)&&!c.ieOk).map(c=>({c,ts:ts.filter(t=>(t.regimes||[]).includes(c.regime)&&((c.obrig||{})[t.id]??t.padrao))})).filter(x=>x.ts.length);
+  return [];clientes().filter(c=>c.status==='Ativo'&&!temIE(c)&&!c.ieOk).map(c=>({c,ts:ts.filter(t=>(t.regimes||[]).includes(c.regime)&&((c.obrig||{})[t.id]??t.padrao))})).filter(x=>x.ts.length);
 }
 {SYNC_CLI.push(function(c){
   if(temIE(c)&&c.semIE){const o={...(c.obrig||{})};for(const t of obrTpl().filter(exigeIE))if(o[t.id]===false)delete o[t.id];c.obrig=o;delete c.semIE}
