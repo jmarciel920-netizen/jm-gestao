@@ -1688,9 +1688,13 @@ function vSvc(){
   <h2 class="sec">Projeção mensal</h2>${tab}
   <p class="hint" style="margin-top:10px">Os recebimentos são reconhecidos pelos lançamentos dos grupos vinculados a cada serviço, casando pelo cliente ou pela descrição. Clientes sem lançamento entram pelo valor e mês previstos.</p>`;
 }
+if(!EQUIPE)main.addEventListener('click',e=>{const b=e.target.closest('[data-act="svcFiltro"]');if(!b)return;e.preventDefault();S.svcFiltro=b.dataset.v;render()});
 function svcDetalhe(ano,s,p){
   const grs=gruposMov('Receita');
-  const itens=[...(s.itens||[])].sort((a,b)=>(a.mes??99)-(b.mes??99)||a.nome.localeCompare(b.nome,'pt-BR'));
+  const ehCli=it=>{const c=it.cliente_id&&cliById(it.cliente_id);return !!(c&&c.status==='Ativo')};
+  const potTodos=(s.itens||[]).filter(it=>it.status!=='Cancelado'&&!ehCli(it));
+  const filtro=S.svcFiltro||'todos';
+  const itens=[...(s.itens||[])].filter(it=>filtro==='pot'?(it.status!=='Cancelado'&&!ehCli(it)):filtro==='cli'?ehCli(it):true).sort((a,b)=>(a.mes??99)-(b.mes??99)||a.nome.localeCompare(b.nome,'pt-BR'));
   const finTxt=(it)=>{const x=p.itens.get(it.id);if(!x)return'';if(x.rec&&!x.pend)return`<span class="chip ok">recebido ${brl2(x.rec)}</span>`;if(x.rec||x.pend)return`<span class="chip saz">${x.rec?`recebido ${brl2(x.rec)}, `:''}agendado ${brl2(x.pend)}</span>`;return it.status==='Cancelado'?'<span class="chip man">cancelado</span>':'<span class="chip man">não lançado</span>'};
   return `<div class="panel">
     <h3><span>${esc(s.nome)}</span><span style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1701,8 +1705,10 @@ function svcDetalhe(ano,s,p){
     ${(()=>{const r=svcResumo(ano,s);return `<div class="sumline">${r.prazo?`<span>Prazo <b class="${r.dias!=null&&r.dias<=15&&r.dias>=0?'neg':''}">${dBR(r.prazo)}</b>${r.dias!=null?(r.dias>=0?` (em ${r.dias} dias)`:' (encerrado)'):''}</span>`:''}<span>Entregues <b>${r.ent} de ${r.its}</b></span>${r.temDocs?`<span>Documentação completa <b>${r.docOk} de ${r.its}</b></span>`:''}</div>`})()}
     <div class="sumline"><span>Preço padrão <b>${brl2(s.preco)}</b></span><span>Temporada <b>${mesesLabel(s.meses)}</b></span><span>Grupos: <b>${esc((s.grupos||[]).join(', ')||'nenhum')}</b></span><span>Novos estimados: <b>${+s.novos||0}</b></span>
       ${p.avulsos.length?`<span>${p.avulsos.length} lançamento(s) sem cliente na lista: <b>${brl2(p.avulsos.reduce((a,m)=>a+ +m.valor,0))}</b> <button class="linkbtn" style="color:var(--primary)" data-act="svcAvulsos" data-id="${esc(s.id)}">incluir na lista</button></span>`:''}</div>
+    <div class="subtabs" role="group" aria-label="Filtrar pessoas" style="margin:8px 0"><button data-act="svcFiltro" data-v="todos" aria-pressed="${filtro==='todos'}">Todos (${(s.itens||[]).length})</button><button data-act="svcFiltro" data-v="pot" aria-pressed="${filtro==='pot'}" title="Quem não é cliente mensal ativo e não está cancelado">Potenciais clientes (${potTodos.length})</button><button data-act="svcFiltro" data-v="cli" aria-pressed="${filtro==='cli'}">Já são clientes (${(s.itens||[]).filter(ehCli).length})</button></div>
+    ${filtro==='pot'&&itens.length?`<p class="hint" style="margin:0 0 8px">Pessoas que fazem ${esc(s.nome)} mas não têm contabilidade mensal com a JM. Bom público para oferecer o serviço mensal.</p>`:''}
     ${itens.length?`<div class="tscroll"><table class="itm"><thead><tr><th class="l">Cliente</th><th class="l">Mês previsto</th><th>Valor</th><th class="l">Situação</th>${svcDocs(s).length?'<th class="l">Documentos</th>':''}<th class="l">Financeiro</th><th></th></tr></thead><tbody>
-    ${itens.map(it=>`<tr><td><span class="lname">${esc(it.nome)}</span>${it.cliente_id&&cliById(it.cliente_id)?'<span class="cli">cliente</span>':''}${it.obs?`<div class="muted" style="font-size:12px">${esc(it.obs)}</div>`:''}</td>
+    ${itens.map(it=>`<tr><td><span class="lname">${esc(it.nome)}</span>${it.cliente_id&&cliById(it.cliente_id)?(cliById(it.cliente_id).status==='Ativo'?'<span class="cli">cliente</span>':'<span class="cli" style="opacity:.7" title="Cliente inativo">ex-cliente</span>'):''}${it.obs?`<div class="muted" style="font-size:12px">${esc(it.obs)}</div>`:''}</td>
       <td class="l"><select data-act="itMes" data-s="${esc(s.id)}" data-id="${esc(it.id)}" aria-label="Mês previsto">${MESES_L.map((m,i)=>`<option value="${i}"${i===(it.mes??-1)?' selected':''}>${m}</option>`).join('')}</select></td>
       <td><input class="cell" inputmode="decimal" data-act="itValor" data-s="${esc(s.id)}" data-id="${esc(it.id)}" value="${numIn(it.valor)}" aria-label="Valor"></td>
       <td class="l"><select data-act="itStatus" data-s="${esc(s.id)}" data-id="${esc(it.id)}" aria-label="Situação">${STATUS_SVC.map(k=>`<option${k===(it.status||'A fazer')?' selected':''}>${k}</option>`).join('')}</select></td>
