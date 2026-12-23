@@ -3133,6 +3133,11 @@ function vencEm(y,mi,t){
 /* obrigação ligada para o cliente; as que exigem inscrição estadual (SEDIF, DAEMS) só valem com IE preenchida */
 const obrIE=t=>!!(t&&(t.exigeIE||/sedif|daems/i.test(t.nome||''))),cliIE=c=>!!String(c.insc_estadual||'').trim();
 const obrOn=(c,t)=>{const v=(c.obrig||{})[t.id];if(v===false)return false;if(obrIE(t)&&!cliIE(c))return false;return v??t.padrao};
+/* semanal: dia = dia da semana (1 segunda ... 5 sexta); uma ocorrência por semana, ajustada se cair em feriado */
+const DSEM=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+function semVenc(iso,t){const d=new Date(iso+'T12:00');while(!isUtil(d))d.setDate(d.getDate()+(t.ajuste==='proximo'?1:-1));return isoD(d)}
+function semanasDoMes(y,mi,t){const wd=Math.min(6,Math.max(0,parseInt(t.dia,10)||1)),out=[];const d=new Date(y,mi,1,12);
+  while(d.getMonth()===mi){if(d.getDay()===wd){const n=isoD(d);out.push({comp:`Sem. ${n.slice(8,10)}/${n.slice(5,7)}/${n.slice(0,4)}`,venc:semVenc(n,t)})}d.setDate(d.getDate()+1)}return out}
 const aplica=(c,t)=>(t.regimes||[]).includes(c.regime)&&obrOn(c,t);
 /* ocorrências com vencimento no mês (y, mi) */
 function obrigacoesDoMes(y,mi,incl){
@@ -3143,6 +3148,7 @@ function obrigacoesDoMes(y,mi,incl){
     if(t.freq==='mensal'){const d=new Date(y,mi-(+t.offset||0),1);comp=d.getFullYear()+'-'+pad(d.getMonth()+1)}
     else if(t.freq==='trimestral'){const d=new Date(y,mi-(+t.offset||0),1);if(d.getMonth()%3!==2)continue;comp=`${Math.floor(d.getMonth()/3)+1}T/${d.getFullYear()}`}
     else if(t.freq==='anual'){if(mi+1!==+t.mes)continue;comp=String(t.ref==='atual'?y:y-1)}
+    else if(t.freq==='semanal'){const reg0=y+'-'+pad(mi+1);for(const v of semanasDoMes(y,mi,t))for(const c of ativos){const reg=regimeComp(c,t,reg0);if(reg)out.push({key:`${c.id}|${t.id}|${v.comp}`,c,t,comp:v.comp,venc:v.venc,reg})}continue}
     const venc=vencEm(y,mi,t);
     for(const c of ativos){const reg=regimeComp(c,t,t.freq==='anual'&&t.ref==='atual'?y+'-'+pad(mi+1):comp);if(reg)out.push({key:`${c.id}|${t.id}|${comp}`,c,t,comp,venc,reg})}
   }
@@ -3210,12 +3216,12 @@ function obrigDoCliente(c){
 }
 function openObgCfg(){
   let L=JSON.parse(JSON.stringify(obrTpl())).map(t=>t.nome==='Obrigação sem nome'?{...t,nome:''}:t);
-  const draw=()=>{dlg.innerHTML=`<div class="dhead"><div><h3>Configurar obrigações</h3><div class="muted" style="font-size:13px">Dia: número, U para o último dia útil, ou D10 para o 10º dia útil. Defasagem: meses entre a competência e o vencimento.</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  const draw=()=>{dlg.innerHTML=`<div class="dhead"><div><h3>Configurar obrigações</h3><div class="muted" style="font-size:13px">Dia: número, U para o último dia útil, ou D10 para o 10º dia útil. Defasagem: meses entre a competência e o vencimento. Semanal: escolha o dia da semana.</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
   <div class="dbody"><div class="tscroll"><table><thead><tr><th>Obrigação</th><th class="l">Regimes</th><th class="l">Frequência</th><th>Dia</th><th>Mês (anual)</th><th>Defasagem</th><th class="l">Dia não útil</th><th class="l">Padrão</th><th class="l">Rotina interna</th></tr></thead><tbody>
   ${L.map((t,k)=>`<tr><td><span style="display:flex;gap:4px;align-items:center"><button class="icon" data-odel="${k}" aria-label="Excluir ${esc(t.nome||'obrigação sem nome')}" title="Excluir esta obrigação">${ic('trash')}</button><input type="text" data-o="${k}" data-f="nome" value="${esc(t.nome)}" placeholder="Nome obrigatório" style="width:150px${t.nome?'':';border-color:var(--destructive)'}"></span></td>
     <td class="l" style="white-space:normal;min-width:180px">${REGIMES.map(r=>`<label style="display:inline-flex;gap:4px;margin-right:8px;font-size:12px"><input type="checkbox" data-o="${k}" data-reg="${esc(r)}"${(t.regimes||[]).includes(r)?' checked':''}>${esc(r)}</label>`).join('')}</td>
-    <td class="l"><select data-o="${k}" data-f="freq">${['mensal','trimestral','anual'].map(f=>`<option${f===t.freq?' selected':''}>${f}</option>`).join('')}</select></td>
-    <td><input type="text" data-o="${k}" data-f="dia" value="${esc(t.dia)}" style="width:56px"></td>
+    <td class="l"><select data-o="${k}" data-f="freq">${['semanal','mensal','trimestral','anual'].map(f=>`<option${f===t.freq?' selected':''}>${f}</option>`).join('')}</select></td>
+    <td>${t.freq==='semanal'?`<select data-o="${k}" data-f="dia" style="width:96px" aria-label="Dia da semana">${[1,2,3,4,5].map(n=>`<option value="${n}"${(parseInt(t.dia,10)||1)===n?' selected':''}>${DSEM[n]}</option>`).join('')}</select>`:`<input type="text" data-o="${k}" data-f="dia" value="${esc(t.dia)}" style="width:56px">`}</td>
     <td><select data-o="${k}" data-f="mes"${t.freq==='anual'?'':' disabled'}><option value="">—</option>${MESES.map((m,i)=>`<option value="${i+1}"${+t.mes===i+1?' selected':''}>${m}</option>`).join('')}</select></td>
     <td><input type="number" min="0" max="12" data-o="${k}" data-f="offset" value="${+t.offset||0}" style="width:60px"></td>
     <td class="l"><select data-o="${k}" data-f="ajuste"><option value="anterior"${t.ajuste!=='proximo'?' selected':''}>antecipa</option><option value="proximo"${t.ajuste==='proximo'?' selected':''}>prorroga</option></select></td>
@@ -3232,7 +3238,7 @@ function openObgCfg(){
   dlg.onchange=e=>{const x=e.target,k=+x.dataset.o;if(isNaN(k))return;const t=L[k];
     if(x.dataset.reg){t.regimes=x.checked?[...new Set([...(t.regimes||[]),x.dataset.reg])]:(t.regimes||[]).filter(r=>r!==x.dataset.reg);return}
     const f=x.dataset.f;if(f==='padrao')t.padrao=x.checked;else if(f==='rotina')t.rotina=x.checked;else if(f==='offset')t.offset=+x.value||0;else if(f==='mes')t.mes=+x.value||null;else t[f]=x.value.trim();
-    if(f==='freq')draw()};
+    if(f==='freq'){if(t.freq==='semanal'&&!/^[1-5]$/.test(String(t.dia))){t.dia='1';t.offset=0}draw()}};
   dlg.onclick=e=>{
     if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
     const d=e.target.closest('[data-odel]');if(d){L.splice(+d.dataset.odel,1);draw();return}
@@ -7297,6 +7303,7 @@ const conferida=(y,k)=>{const f=feito(+y,k);return f&&f.conf&&f.conf.em?f.conf:n
 function oDaChave(k){
   const [cid,tid,comp]=String(k).split('|');const c=cliById(cid),t=obrTpl().find(x=>x.id===tid);if(!c||!t||!comp)return null;
   let y,mi;
+  if(t.freq==='semanal'){const m=/(\d{2})\/(\d{2})\/(\d{4})/.exec(comp);if(!m)return null;return{key:k,c,t,comp,venc:semVenc(`${m[3]}-${m[2]}-${m[1]}`,t),reg:c.regime}}
   if(t.freq==='mensal'){const d=new Date(+comp.slice(0,4),+comp.slice(5,7)-1+(+t.offset||0),1);y=d.getFullYear();mi=d.getMonth()}
   else if(t.freq==='trimestral'){const m=/^(\d)T\/(\d{4})$/.exec(comp);if(!m)return null;const d=new Date(+m[2],+m[1]*3-1+(+t.offset||0),1);y=d.getFullYear();mi=d.getMonth()}
   else{y=t.ref==='atual'?+comp:+comp+1;mi=(+t.mes||1)-1}
