@@ -1075,7 +1075,7 @@ function openCliBase(id,pre){
     <div id="obrBox">${obrigDoCliente(D)}</div>
   </div>
   <div class="dfoot"><span style="display:flex;gap:8px;flex-wrap:wrap">${c0?'<button class="btn danger" data-del>Excluir</button>':''}${c0&&s&&s.aberto>0?waBtn(c0,allMovs().filter(m=>m.tipo==='Receita'&&vencido(m)&&clienteDe(m)===c0.id)):''}</span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-save>Salvar</button></span></div>`;
-  dlg.oninput=dlg.onchange=e=>{if(e.target.type==='checkbox'&&e.target.dataset.k){D[e.target.dataset.k]=e.target.checked;return}if(e.target.dataset.obr){D.obrig={...(D.obrig||{}),[e.target.dataset.obr]:e.target.checked};return}const k=e.target.dataset.k;if(k)D[k]=e.target.value;if(k==='regime'){const b=dlg.querySelector('#obrBox');if(b)b.innerHTML=obrigDoCliente(D)}if(k==='tipo_cliente'||k==='socios')anivVis()};
+  dlg.oninput=dlg.onchange=e=>{if(e.target.type==='checkbox'&&e.target.dataset.k){D[e.target.dataset.k]=e.target.checked;return}if(e.target.dataset.obr){D.obrig={...(D.obrig||{}),[e.target.dataset.obr]:e.target.checked};return}if(e.target.dataset.obrf){const o={...(D.obrigFreq||{})};if(e.target.value==='semanal')delete o[e.target.dataset.obrf];else o[e.target.dataset.obrf]=e.target.value;D.obrigFreq=o;return}const k=e.target.dataset.k;if(k)D[k]=e.target.value;if(k==='regime'){const b=dlg.querySelector('#obrBox');if(b)b.innerHTML=obrigDoCliente(D)}if(k==='tipo_cliente'||k==='socios')anivVis()};
   /* aniversário geral só para pessoa física (ou valor antigo diferente do dos sócios); empresa usa o aniversário de cada sócio */
   const anivVis=()=>{const f=dlg.querySelector('[data-k="aniversario"]');if(!f)return;const soc=socios(D).map(s=>s.aniversario);
     const mostra=D.tipo_cliente==='PF'||(D.aniversario&&!soc.includes(D.aniversario));const l=f.closest('label');l.style.display=mostra?'':'none';
@@ -3136,6 +3136,10 @@ const obrOn=(c,t)=>{const v=(c.obrig||{})[t.id];if(v===false)return false;if(obr
 /* semanal: dia = dia da semana (1 segunda ... 5 sexta); uma ocorrência por semana, ajustada se cair em feriado */
 const DSEM=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
 function semVenc(iso,t){const d=new Date(iso+'T12:00');while(!isUtil(d))d.setDate(d.getDate()+(t.ajuste==='proximo'?1:-1));return isoD(d)}
+/* frequência por cliente numa obrigação semanal: semanal (padrão), quinzenal (a cada 14 dias) ou mensal (1ª semana do mês) */
+const FREQ_CLI=[['semanal','Toda semana'],['quinzenal','A cada 15 dias'],['mensal','Uma vez por mês']];
+const freqCli=(c,t)=>((c.obrigFreq||{})[t.id])||'semanal';
+function semVale(c,t,v,i){const f=freqCli(c,t);if(f==='mensal')return i===0;if(f==='quinzenal'){const m=/(\d{2})\/(\d{2})\/(\d{4})/.exec(v.comp);const n=Math.floor(Date.UTC(+m[3],+m[2]-1,+m[1])/(7*864e5));return n%2===0}return true}
 function semanasDoMes(y,mi,t){const wd=Math.min(6,Math.max(0,parseInt(t.dia,10)||1)),out=[];const d=new Date(y,mi,1,12);
   while(d.getMonth()===mi){if(d.getDay()===wd){const n=isoD(d);out.push({comp:`Sem. ${n.slice(8,10)}/${n.slice(5,7)}/${n.slice(0,4)}`,venc:semVenc(n,t)})}d.setDate(d.getDate()+1)}return out}
 const aplica=(c,t)=>(t.regimes||[]).includes(c.regime)&&obrOn(c,t);
@@ -3148,7 +3152,7 @@ function obrigacoesDoMes(y,mi,incl){
     if(t.freq==='mensal'){const d=new Date(y,mi-(+t.offset||0),1);comp=d.getFullYear()+'-'+pad(d.getMonth()+1)}
     else if(t.freq==='trimestral'){const d=new Date(y,mi-(+t.offset||0),1);if(d.getMonth()%3!==2)continue;comp=`${Math.floor(d.getMonth()/3)+1}T/${d.getFullYear()}`}
     else if(t.freq==='anual'){if(mi+1!==+t.mes)continue;comp=String(t.ref==='atual'?y:y-1)}
-    else if(t.freq==='semanal'){const reg0=y+'-'+pad(mi+1);for(const v of semanasDoMes(y,mi,t))for(const c of ativos){const reg=regimeComp(c,t,reg0);if(reg)out.push({key:`${c.id}|${t.id}|${v.comp}`,c,t,comp:v.comp,venc:v.venc,reg})}continue}
+    else if(t.freq==='semanal'){const reg0=y+'-'+pad(mi+1);semanasDoMes(y,mi,t).forEach((v,i)=>{for(const c of ativos){if(!semVale(c,t,v,i))continue;const reg=regimeComp(c,t,reg0);if(reg)out.push({key:`${c.id}|${t.id}|${v.comp}`,c,t,comp:v.comp,venc:v.venc,reg})}});continue}
     const venc=vencEm(y,mi,t);
     for(const c of ativos){const reg=regimeComp(c,t,t.freq==='anual'&&t.ref==='atual'?y+'-'+pad(mi+1):comp);if(reg)out.push({key:`${c.id}|${t.id}|${comp}`,c,t,comp,venc,reg})}
   }
@@ -3187,6 +3191,7 @@ function vObrigBase(){
   <div class="bar-tools">
     <span class="monthnav"><button data-act="oPrev" aria-label="Mês anterior">‹</button><button type="button" class="mpick" data-mpick="oym" data-ym="${y}-${pad(mo)}" aria-haspopup="dialog" aria-expanded="false" title="Escolher mês">${MESES_L[mi]} ${y}</button><button data-act="oNext" aria-label="Próximo mês">›</button></span>
     <select data-act="oTpl" aria-label="Obrigação"><option value="">Todas as obrigações</option>${obrTpl().map(t=>`<option value="${t.id}"${t.id===S.oTpl?' selected':''}>${esc(t.nome)}</option>`).join('')}</select>
+    ${(()=>{const t=obrTpl().find(x=>x.id===S.oTpl);return t&&t.freq==='semanal'&&!EQUIPE?`<button class="btn small" data-act="obgFreqCli" data-t="${esc(t.id)}">Frequência por cliente</button>`:''})()}
     <select data-act="oSt" aria-label="Situação"><option value="">Todas as situações</option>${[['pendente','Pendentes'],['atrasado','Atrasadas'],['feito','Feitas'],['excluida','Excluídas']].map(([v,n])=>`<option value="${v}"${S.oSt===v?' selected':''}>${n}</option>`).join('')}</select>
     <input type="text" class="search" data-act="oBusca" placeholder="Buscar cliente" value="${esc(S.oBusca||'')}" aria-label="Buscar cliente">
     ${os.some(o=>obgStatus(o)!=='feito'&&obgStatus(o)!=='excluida')?`<button class="btn small" data-act="obgTodos">Marcar ${os.filter(o=>obgStatus(o)!=='feito'&&obgStatus(o)!=='excluida').length} visíveis como feitas</button>`:''}
@@ -3205,6 +3210,20 @@ main.addEventListener('click',e=>{const b=e.target.closest('[data-act="obgNaoTem
   const c=cliById(b.dataset.c),t=obrTpl().find(x=>x.id===b.dataset.t);if(!c||!t)return;
   if(!confirm(`${c.nome} não tem ${t.nome}?\n\nA obrigação sai deste cliente em todos os meses. Para voltar, marque de novo na ficha do cliente.`))return;
   c.obrig={...(c.obrig||{}),[t.id]:false};S._acao=`${t.nome} retirada de ${c.nome} (não tem a obrigação)`;salvar('cadastros','clientes');render();toast(`${t.nome} retirada de ${c.nome}`)},true);
+function openFreqCli(tid){const t=obrTpl().find(x=>x.id===tid);if(!t)return;
+  const L=clientes().filter(c=>c.status==='Ativo'&&aplica(c,t)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const F=Object.fromEntries(L.map(c=>[c.id,freqCli(c,t)]));
+  const cont=()=>FREQ_CLI.map(([v,n])=>`${Object.values(F).filter(x=>x===v).length} ${n.toLowerCase()}`).join(' · ');
+  dlg.innerHTML=`<div class="dhead"><div><h3>${esc(t.nome)}: frequência por cliente</h3><div class="muted" style="font-size:13px">Clientes de mais risco toda semana; os tranquilos a cada 15 dias ou uma vez por mês (na primeira ${DSEM[parseInt(t.dia,10)||1]} do mês).</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  <div class="dbody"><p class="hint" data-fcont style="margin:0 0 8px">${cont()}</p><ul class="list">${L.map(c=>`<li><span class="grow"><span class="t">${esc(c.nome)}</span><span class="m" style="display:block">${esc(c.regime)}</span></span><select data-fcli="${esc(c.id)}" aria-label="Frequência, ${esc(c.nome)}" style="padding:4px 8px">${FREQ_CLI.map(([v,n])=>`<option value="${v}"${F[c.id]===v?' selected':''}>${n}</option>`).join('')}</select></li>`).join('')}</ul>
+  <p class="hint" style="margin-top:10px">O que já foi marcado como feito continua registrado. A mudança vale para as próximas semanas.</p></div>
+  <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-fsave>Salvar</button></span></div>`;
+  dlg.oninput=null;dlg.onchange=e=>{const id=e.target.dataset.fcli;if(!id)return;F[id]=e.target.value;dlg.querySelector('[data-fcont]').textContent=cont()};
+  dlg.onclick=e=>{if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}if(!e.target.closest('[data-fsave]'))return;
+    let n=0;for(const c of L){const atual=freqCli(c,t);if(atual===F[c.id])continue;const o={...(c.obrigFreq||{})};if(F[c.id]==='semanal')delete o[t.id];else o[t.id]=F[c.id];if(Object.keys(o).length)c.obrigFreq=o;else delete c.obrigFreq;n++}
+    dlg.close();if(!n){toast('Nada mudou.');return}S._acao=`${t.nome}: frequência ajustada em ${n} cliente(s)`;salvar('cadastros','clientes');render();toast(`Frequência salva em ${n} cliente(s).`)};
+  if(!dlg.open)dlg.showModal()}
+main.addEventListener('click',e=>{const b=e.target.closest('[data-act="obgFreqCli"]');if(!b||EQUIPE)return;e.preventDefault();e.stopPropagation();openFreqCli(b.dataset.t)},true);
 /* Obrigações: abas Por data/Por cliente e ajustes por perfil, na ordem de registro */
 const OBRIG_POS=[];
 function vObrig(){let h=vObrigBase();for(const f of OBRIG_POS)h=f(h);return h}
@@ -3212,7 +3231,7 @@ function btnExcl(o){const ex=obgStatus(o)==='excluida';return `${EQUIPE?'':`<but
 function obrigDoCliente(c){
   const ts=obrTpl().filter(t=>(t.regimes||[]).includes(c.regime));
   if(!ts.length)return'';
-  return `<div class="fl" style="margin-top:14px">Obrigações deste cliente (${esc(c.regime)})<div class="vinc">${ts.map(t=>{const semIE=obrIE(t)&&!cliIE(c);return `<label${semIE?' title="Só vale com inscrição estadual preenchida na ficha" style="opacity:.55"':''}><input type="checkbox" data-obr="${t.id}"${semIE?' disabled':''}${!semIE&&((c.obrig||{})[t.id]??t.padrao)?' checked':''}> ${esc(t.nome)}${semIE?' (sem IE)':''}</label>`}).join('')}</div></div>`;
+  return `<div class="fl" style="margin-top:14px">Obrigações deste cliente (${esc(c.regime)})<div class="vinc">${ts.map(t=>{const semIE=obrIE(t)&&!cliIE(c);return `<label${semIE?' title="Só vale com inscrição estadual preenchida na ficha" style="opacity:.55"':''}><input type="checkbox" data-obr="${t.id}"${semIE?' disabled':''}${!semIE&&((c.obrig||{})[t.id]??t.padrao)?' checked':''}> ${esc(t.nome)}${semIE?' (sem IE)':''}</label>${t.freq==='semanal'&&!semIE?`<select data-obrf="${t.id}" aria-label="Frequência de ${esc(t.nome)}" style="padding:2px 6px;font-size:12px;margin:0 10px 0 -4px">${FREQ_CLI.map(([v,n])=>`<option value="${v}"${freqCli(c,t)===v?' selected':''}>${n}</option>`).join('')}</select>`:''}`}).join('')}</div></div>`;
 }
 function openObgCfg(){
   let L=JSON.parse(JSON.stringify(obrTpl())).map(t=>t.nome==='Obrigação sem nome'?{...t,nome:''}:t);
@@ -6077,7 +6096,7 @@ if(!EQUIPE){
    financeiro/clientes -> honorários, forma de cobrança, código do Simples etc., por cliente (só o dono)
    config/geral        -> configurações sem valor; financeiro/config -> o resto (só o dono)
    As regras do banco garantem isso; a tela só esconde os menus. */
-var PUB_CLI=new Set(['id','nome','cpf_cnpj','telefone','tipo_cliente','status','desde','data_inativacao','regime','natureza','obrig','aniversario','insc_municipal','insc_estadual','nire','propria','certificado_venc','sem_certificado','sst_venc','socios','funcionarios','semIE','ieOk','razao_social','situacao_rf','regime_rf','historico','email']);
+var PUB_CLI=new Set(['id','nome','cpf_cnpj','telefone','tipo_cliente','status','desde','data_inativacao','regime','natureza','obrig','obrigFreq','aniversario','insc_municipal','insc_estadual','nire','propria','certificado_venc','sem_certificado','sst_venc','socios','funcionarios','semIE','ieOk','razao_social','situacao_rf','regime_rf','historico','email']);
 var LOADED=new Set(),MERGED=new WeakSet(),_migFin=false,_finPend={cfg:null};
 const OWNER_COLS={financeiro:'fin',usuarios:'usu'};
 if(UNIF&&!EQUIPE){Object.assign(COLS,OWNER_COLS);S.fin=S.fin||{};S.usu=S.usu||{}}
