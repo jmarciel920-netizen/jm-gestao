@@ -7702,6 +7702,47 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-cronofim]'
   render();const og=document.querySelector(`[data-act="obgTog"][data-k="${CSS.escape(k)}"]`);
   if(og)og.click();else{S._acao='Obrigação concluída';marcaObg(a,k,true);salvar('obrigacoes',a);render()}
 },true);
+/* AJUSTAR TEMPO À MÃO (dez/2026): botão ⏱ em cada obrigação (pendente ou feita) abre a janela para corrigir
+   os períodos (cronômetro esquecido ligado), apagar um período ou lançar minutos sem cronômetro. */
+const IC_RELOG='<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>';
+const hhmm=iso=>new Date(iso).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+const isoLocal=(dia,hm)=>new Date(`${dia}T${hm}:00`).toISOString();
+const diaLocal=iso=>{const d=new Date(iso);return isoD(d)};
+function cronoAjBtn(y,k){const {m}=cronoTotal('o',y,k);return `<button type="button" class="crono" data-cronoaj data-cy="${esc(y)}" data-ck="${esc(k)}" title="Ajustar o tempo à mão" aria-label="Ajustar tempo">${IC_RELOG}${feito(+y,k)&&m?' '+fmtMin(m):''}</button>`}
+function openTempoObg(y,k){
+  const o=oDaChave(k),nome=o?`${o.t.nome}, ${o.c.nome}`:k;
+  const orig=cronoLista('o',y,k)||[];let L=JSON.parse(JSON.stringify(orig));
+  const tot=()=>L.reduce((s,x)=>s+minDe(x),0);
+  const draw=()=>{dlg.innerHTML=`<div class="dhead"><div><h3>Tempo da obrigação</h3><div class="muted" style="font-size:13px">${esc(nome)}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  <div class="dbody">
+    ${L.length?`<ul class="list">${L.map((x,i)=>`<li style="flex-wrap:wrap;gap:8px"><span class="grow" style="min-width:180px"><span class="t">${dBR(diaLocal(x.ini))}${x.manual?' <span class="muted">(lançado à mão)</span>':''}</span><span class="m" style="display:block">${x.fim?`${hhmm(x.ini)} às ${hhmm(x.fim)}`:`<b>cronômetro ligado</b> desde ${hhmm(x.ini)}`}${nomePor(x.por)?' · '+esc(nomePor(x.por)):''}</span></span>
+      ${x.fim?`<label style="display:flex;gap:6px;align-items:center;font-size:13px">Minutos<input type="number" min="1" step="1" data-tmin="${i}" value="${minDe(x)}" style="width:80px"></label>`
+        :`<label style="display:flex;gap:6px;align-items:center;font-size:13px">Parar às<input type="time" data-tfim="${i}" value="${hhmm(new Date())}" style="width:110px"></label><button class="btn small" data-tpara="${i}">Parar</button>`}
+      <button class="icon" data-tdel="${i}" aria-label="Apagar este período" title="Apagar este período">${ic('trash')}</button></li>`).join('')}</ul>`
+      :'<p class="hint" style="margin:0 0 8px">Nenhum tempo registrado nesta obrigação.</p>'}
+    <div class="fgrid" style="margin-top:12px;align-items:end"><label>Lançar tempo (minutos)<input type="number" min="1" step="5" id="tAddMin" placeholder="Ex.: 30"></label><label>Dia<input type="date" id="tAddDia" value="${todayISO}"></label><span><button class="btn" data-tadd>${ic('plus')}Adicionar</button></span></div>
+    <p class="hint" style="margin-top:10px">Esqueceu o cronômetro ligado? Troque os minutos do período (o fim é mantido e o início é recalculado) ou apague e lance o tempo certo. Total: <b>${fmtMin(tot())}</b>.</p></div>
+  <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-tsave>Salvar</button></span></div>`};
+  draw();dlg.oninput=null;
+  dlg.onchange=e=>{const i=e.target.dataset.tmin;if(i==null)return;const x=L[+i],m=Math.max(1,parseInt(e.target.value,10)||1);x.ini=new Date(new Date(x.fim).getTime()-m*60000).toISOString();x.ajustado=new Date().toISOString();draw()};
+  dlg.onclick=e=>{
+    if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
+    const dl=e.target.closest('[data-tdel]');if(dl){L.splice(+dl.dataset.tdel,1);draw();return}
+    const pa=e.target.closest('[data-tpara]');if(pa){const i=+pa.dataset.tpara,x=L[i],v=dlg.querySelector(`[data-tfim="${i}"]`)?.value;if(!v)return;let f=isoLocal(diaLocal(x.ini),v);if(new Date(f)<new Date(x.ini)){toast('O fim não pode ser antes do início ('+hhmm(x.ini)+').');return}x.fim=f;x.ajustado=new Date().toISOString();draw();return}
+    if(e.target.closest('[data-tadd]')){const m=parseInt(dlg.querySelector('#tAddMin').value,10),dia=dlg.querySelector('#tAddDia').value||todayISO;if(!(m>0)){toast('Informe os minutos.');return}
+      const fim=isoLocal(dia,dia===todayISO?hhmm(new Date()):'18:00');L.push({ini:new Date(new Date(fim).getTime()-m*60000).toISOString(),fim,por:cronoEu(),manual:true});draw();return}
+    if(e.target.closest('[data-tsave]')){
+      const d=obgDoc(y);d.tempo=d.tempo||{};if(L.length)d.tempo[k]=L;else delete d.tempo[k];
+      S._acao=`Tempo ajustado à mão: ${nome} (${fmtMin(tot())})`;salvar('obrigacoes',y);dlg.close();render();toast(`Tempo salvo: ${fmtMin(tot())}.`)}
+  };
+  if(!dlg.open)dlg.showModal();
+}
+function cronoAjDecorar(root){if(EQUIPE&&!PODE_TAR)return;
+  (root||document).querySelectorAll('[data-act="obgTog"]').forEach(b=>{const y=b.dataset.y,k=b.dataset.k;if(!y||!k||excluida(+y,k))return;
+    const box=b.closest('li')||b.parentElement;if(!box||box.querySelector(`[data-cronoaj][data-ck="${CSS.escape(k)}"]`))return;
+    const h=cronoAjBtn(y,k);const cr=box.querySelector(`[data-crono][data-ck="${CSS.escape(k)}"]`);if(cr)cr.insertAdjacentHTML('beforebegin',h);else if(b.closest('li'))box.insertAdjacentHTML('beforeend',h);else b.insertAdjacentHTML('afterend',h)})}
+RENDER_DEPOIS.push(()=>{try{cronoAjDecorar(main)}catch(e){console.error(e)}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-cronoaj]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();openTempoObg(b.dataset.cy,b.dataset.ck)},true);
 /* relógio na tela: atualiza os minutos sem redesenhar a página */
 setInterval(()=>{document.querySelectorAll('.crono.on').forEach(b=>{const tp=b.dataset.ct?'t':'o';const {m}=cronoTotal(tp,b.dataset.ct||b.dataset.cy,b.dataset.ck);const n=b.childNodes[b.childNodes.length-1];b.innerHTML='<span class="dot"></span>'+IC_PAUSE+' '+fmtMin(m)})},30000);
 /* uso do sistema: marca "vivo" no período ligado (a cada 10 min, no máximo) e para após 4 h sem uso */
