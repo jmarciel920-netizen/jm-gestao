@@ -618,7 +618,10 @@ async function initStore(){
 function isEditing(){const a=document.activeElement;return a&&a.classList&&(a.classList.contains('cell')||a.classList.contains('search'))}
 
 /* ================= data: movimentações ================= */
-const allMovs=()=>{const out=[];for(const k in S.mov)for(const m of S.mov[k].itens||[])out.push(m);return out};
+/* receitas marcadas como "não será recebida" (m.perdida) saem de todos os totais, previsões e cobranças; allMovsT() inclui elas */
+const allMovsT=()=>{const out=[];for(const k in S.mov)for(const m of S.mov[k].itens||[])out.push(m);return out};
+const allMovs=()=>allMovsT().filter(m=>!m.perdida);
+const MOT_PERDA={atraso:'Atraso / inadimplência',saiu:'Cliente saiu do escritório',acordo:'Acordo ou desconto dado',outro:'Outro motivo'};
 const clientes=()=>S.cad.clientes?.itens||[];
 let _cm=null,_cmv=-1;
 function cliMap(){if(_cmv===S.v)return _cm;_cm=new Map();for(const c of clientes()){_cm.set(normDesc(c.nome),c.id);(c.aliases||[]).forEach(a=>_cm.set(normDesc(a),c.id))}_cmv=S.v;return _cm}
@@ -756,7 +759,7 @@ function refSelect(){
     <option value="-1"${S.ref<0?' selected':''}>Só planejamento</option>
     ${MESES_L.map((m,i)=>`<option value="${i}"${i===S.ref?' selected':''}>${m}</option>`).join('')}</select></label>`;
 }
-const stBtn=m=>{const c=m.status==='Pago'?'pago':vencido(m)?'venc':'pend';const t=m.status==='Pago'?(m.tipo==='Receita'?'Recebido':'Pago'):vencido(m)?'Vencido':'Pendente';
+const stBtn=m=>{if(m.perdida)return `<span class="st" style="background:var(--bg2,#eef0f3);color:var(--muted);cursor:default" title="${esc((MOT_PERDA[m.perdida.motivo]||'')+(m.perdida.obs?': '+m.perdida.obs:'')+' (marcada em '+dBR(m.perdida.em)+')')}">Não será recebida</span>`;const c=m.status==='Pago'?'pago':vencido(m)?'venc':'pend';const t=m.status==='Pago'?(m.tipo==='Receita'?'Recebido':'Pago'):vencido(m)?'Vencido':'Pendente';
   return `<button class="st ${c}" data-act="togglePago" data-id="${esc(m.id)}" title="${m.status==='Pago'?'Marcar como pendente':'Marcar como '+(m.tipo==='Receita'?'recebido':'pago')}">${t}</button>`};
 
 /* ================= PAINEL ================= */
@@ -827,7 +830,8 @@ function vDash(){let h=vDashBase();for(const f of DASH_POS)h=f(h);return h}
 /* ================= MOVIMENTAÇÕES ================= */
 function movFiltradas(){
   let ms;
-  if(S.mStatus==='vencidos')ms=allMovs().filter(vencido);
+  if(S.mStatus==='perdidas')ms=allMovsT().filter(m=>m.perdida).sort((a,b)=>String(b.data).localeCompare(String(a.data)));
+  else if(S.mStatus==='vencidos')ms=allMovs().filter(vencido);
   else ms=allMovs().filter(m=>dRef(m).startsWith(S.mym));
   if(S.mTipo!=='todos')ms=ms.filter(m=>m.tipo===S.mTipo);
   if(S.mStatus==='pagos')ms=ms.filter(m=>m.status==='Pago');
@@ -845,15 +849,15 @@ function vMov(){
   const imp=vImports();
   return ph('Movimentações','Receitas e despesas lançadas, pagas e pendentes',`<button class="btn" data-act="gerarHon">${ic('svc')}Gerar honorários</button><button class="btn" data-act="expMov">${ic('download')}Exportar Excel</button><button class="btn" data-act="prazos">${ic('hist')}Prazos</button><button class="btn" data-act="ofxImport">${ic('upload')}Importar extrato (OFX)</button><button class="btn primary" data-act="novaMov">${ic('plus')}Nova movimentação</button>`)+`
   <div class="bar-tools">
-    ${S.mStatus==='vencidos'?`<strong>Todos os vencidos até hoje</strong>`:`<span class="monthnav"><button data-act="mPrev" aria-label="Mês anterior">‹</button><button type="button" class="mpick" data-mpick="mym" data-ym="${S.mym}" aria-haspopup="dialog" aria-expanded="false" title="Escolher mês">${MESES_L[mo-1]} ${y}</button><button data-act="mNext" aria-label="Próximo mês">›</button></span>`}
+    ${S.mStatus==='perdidas'?`<strong>Receitas que não serão recebidas</strong>`:S.mStatus==='vencidos'?`<strong>Todos os vencidos até hoje</strong>`:`<span class="monthnav"><button data-act="mPrev" aria-label="Mês anterior">‹</button><button type="button" class="mpick" data-mpick="mym" data-ym="${S.mym}" aria-haspopup="dialog" aria-expanded="false" title="Escolher mês">${MESES_L[mo-1]} ${y}</button><button data-act="mNext" aria-label="Próximo mês">›</button></span>`}
     <select data-act="mTipo" aria-label="Tipo"><option value="todos">Receitas e despesas</option><option value="Receita"${S.mTipo==='Receita'?' selected':''}>Receitas</option><option value="Despesa"${S.mTipo==='Despesa'?' selected':''}>Despesas</option></select>
-    <select data-act="mStatus" aria-label="Situação">${[['todos','Todas as situações'],['pagos','Pagos/recebidos'],['pendentes','Pendentes'],['vencidos','Vencidos (todos os meses)']].map(([v,n])=>`<option value="${v}"${S.mStatus===v?' selected':''}>${n}</option>`).join('')}</select>
+    <select data-act="mStatus" aria-label="Situação">${[['todos','Todas as situações'],['pagos','Pagos/recebidos'],['pendentes','Pendentes'],['vencidos','Vencidos (todos os meses)'],['perdidas','Não serão recebidas (todos os meses)']].map(([v,n])=>`<option value="${v}"${S.mStatus===v?' selected':''}>${n}</option>`).join('')}</select>
     <select data-act="mConta" aria-label="Conta"><option value="">Todas as contas</option>${contasInfo().map(c=>`<option${c.nome===S.mConta?' selected':''}>${esc(c.nome)}</option>`).join('')}</select>
     <select data-act="mGrupo" aria-label="Grupo"><option value="">Todos os grupos</option>${grupos.map(g=>`<option${g===S.mGrupo?' selected':''}>${esc(g)}</option>`).join('')}</select>
     <input type="text" class="search" data-act="mBusca" placeholder="Buscar descrição" value="${esc(S.mBusca)}" aria-label="Buscar">
   </div>
   ${imp}
-  <div class="sumline"><span>Receitas: <b class="vr">${brl2(t('Receita',1))}</b> recebidas, <b>${brl2(t('Receita',0))}</b> pendentes</span><span>Despesas: <b class="vd">${brl2(t('Despesa',1))}</b> pagas, <b>${brl2(t('Despesa',0))}</b> pendentes</span><span>${ms.length} lançamentos</span></div>
+  ${S.mStatus==='perdidas'?`<div class="sumline"><span>Total que não será recebido: <b>${brl2(ms.reduce((a,m)=>a+(+m.valor||0),0))}</b></span><span>${ms.length} lançamentos</span><span class="muted">Fora dos totais, do fluxo de caixa e das cobranças. Para voltar a cobrar, use ⋯ › Voltar a cobrar.</span></div>`:''}<div class="sumline"${S.mStatus==='perdidas'?' hidden':''}><span>Receitas: <b class="vr">${brl2(t('Receita',1))}</b> recebidas, <b>${brl2(t('Receita',0))}</b> pendentes</span><span>Despesas: <b class="vd">${brl2(t('Despesa',1))}</b> pagas, <b>${brl2(t('Despesa',0))}</b> pendentes</span><span>${ms.length} lançamentos</span></div>
   ${ms.length?`<div class="tscroll"><table class="mov cards"><thead><tr><th class="l">Data</th><th class="l">Descrição</th><th class="l">Grupo</th><th>Valor</th><th>Situação</th><th></th></tr></thead><tbody>
   ${ms.map(m=>{const c=cliById(clienteDe(m));return `<tr>
     <td class="l dt" data-l="Data">${dBR(dRef(m))}</td>
@@ -861,7 +865,7 @@ function vMov(){
     <td class="gr" data-l="Grupo">${esc(m.grupo)}${m.subgrupo?` / ${esc(m.subgrupo)}`:''}</td>
     <td class="${m.tipo==='Receita'?'vr':'vd'}" data-l="Valor">${m.tipo==='Despesa'?'−':''}${brl2(m.valor)}</td>
     <td data-l="Situação">${stBtn(m)}</td>
-    <td class="acts"><button class="icon" data-act="editMov" data-id="${esc(m.id)}" aria-label="Editar" title="Editar">${ic('edit')}</button><details class="rowmenu"><summary class="icon" aria-label="Mais ações de ${esc(m.descricao)}" title="Mais ações">⋯</summary><div class="mmenu" role="menu">${m.status!=='Pago'?`<button type="button" data-act="parcMov" data-id="${esc(m.id)}">${ic('dollar')}${m.tipo==='Receita'?'Recebimento':'Pagamento'} parcial</button>`:''}<button type="button" data-act="copyMov" data-id="${esc(m.id)}">${ic('copy')}Copiar e alterar</button><button type="button" class="del" data-act="delMov" data-id="${esc(m.id)}">${ic('trash')}Excluir</button></div></details></td></tr>`}).join('')}
+    <td class="acts"><button class="icon" data-act="editMov" data-id="${esc(m.id)}" aria-label="Editar" title="Editar">${ic('edit')}</button><details class="rowmenu"><summary class="icon" aria-label="Mais ações de ${esc(m.descricao)}" title="Mais ações">⋯</summary><div class="mmenu" role="menu">${m.perdida?`<button type="button" data-act="voltaCobrar" data-id="${esc(m.id)}">${ic('dollar')}Voltar a cobrar</button>`:m.status!=='Pago'?`<button type="button" data-act="parcMov" data-id="${esc(m.id)}">${ic('dollar')}${m.tipo==='Receita'?'Recebimento':'Pagamento'} parcial</button>${m.tipo==='Receita'?`<button type="button" data-act="naoRecebe" data-id="${esc(m.id)}">${ic('alert')}Não será recebida</button>`:''}`:''}<button type="button" data-act="copyMov" data-id="${esc(m.id)}">${ic('copy')}Copiar e alterar</button><button type="button" class="del" data-act="delMov" data-id="${esc(m.id)}">${ic('trash')}Excluir</button></div></details></td></tr>`}).join('')}
   </tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nenhuma movimentação ${S.mStatus==='vencidos'?'vencida':'neste mês'}</h2><p>${allMovs().length?'Ajuste os filtros ou lance uma nova movimentação.':'Importe as exportações do Minhas Finanças para trazer seu histórico.'}</p></div>`}`;
 }
 function vImports(){
@@ -1341,6 +1345,8 @@ main.addEventListener('click',e=>{
     case 'editMov':openMov(b.dataset.id);break;
     case 'copyMov':openMov(b.dataset.id,true);break;
     case 'parcMov':openParcial(b.dataset.id);break;
+    case 'naoRecebe':openNaoRecebe(b.dataset.id);break;
+    case 'voltaCobrar':{const m=findMov(b.dataset.id);if(!m||!m.perdida)break;if(!confirm(`Voltar a cobrar "${m.descricao}" (${brl2(m.valor)})?\n\nEle volta para os pendentes, os totais e as cobranças.`))break;delete m.perdida;S._acao=`Voltou a cobrar: ${m.descricao}`;putMov(m);render();toast('Voltou para os pendentes');break}
     case 'delMov':{const m=findMov(b.dataset.id);if(m&&confirm(`Excluir "${m.descricao}" de ${dBR(m.data)} (${brl2(m.valor)})?`)){if(m.origem==='mf'||m.mfk){const ig=new Set(cfg().mfIgn||[]);ig.add(m.mfk||mfKey(m));setCfg({mfIgn:[...ig]})}delMov(m.id);excluirSeguintes(m);render()}break}
     case 'togglePago':{const m=findMov(b.dataset.id);if(!m)break;if(m.origem==='mf'&&!m.editado){m.mfk=m.mfk||mfKey(m);m.editado=true}if(m.status==='Pago'){m.status='Pendente';delete m.data_pag}else{m.status='Pago';m.data_pag=todayISO;if(!m.conta&&cfg().contaPadrao)m.conta=cfg().contaPadrao}putMov(m);render();toast(m.status==='Pago'?`${m.tipo==='Receita'?'Recebimento':'Pagamento'} registrado`:'Voltou para pendente');break}
     case 'goImport':S.tab='mov';S.showImport=true;savePrefs();render();break;
@@ -2657,13 +2663,13 @@ const is13=d=>/13\s*[°º]?$/.test(String(d||''));
 function diaHist(c){let best=null;for(const m of allMovs())if(m.tipo==='Receita'&&isHon(m.grupo)&&!is13(m.descricao)&&clienteDe(m)===c.id&&(!best||m.data>best.data))best=m;return best?+best.data.slice(8,10):null}
 /* já existe honorário (ou adicional) deste cliente no mês? O adicional também conta se foi lançado sem "13" na descrição
    (dois honorários no mês de dezembro = mensal + adicional), para Gerar honorários nunca repetir. */
-function jaCobrado(cid,ym,treze){const L=allMovs().filter(m=>m.tipo==='Receita'&&String(m.data||'').startsWith(ym)&&clienteDe(m)===cid&&isHon(m.grupo));
+function jaCobrado(cid,ym,treze){const L=allMovsT().filter(m=>m.tipo==='Receita'&&String(m.data||'').startsWith(ym)&&clienteDe(m)===cid&&isHon(m.grupo));
   if(treze)return L.some(m=>is13m(m))||(ym.slice(5,7)==='12'&&L.filter(m=>!is13m(m)).length>=2);
   return L.some(m=>!is13m(m))}
 function gerarHonDialog(){
   const ativos=cliComHist().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   // mês inicial: primeiro mês sem nenhum honorário lançado a partir do atual
-  let ini=curYM;for(let k=0;k<12;k++){const ym=addMonths(curYM+'-01',k).slice(0,7);if(!allMovs().some(m=>m.tipo==='Receita'&&isHon(m.grupo)&&m.data.startsWith(ym))){ini=ym;break}}
+  let ini=curYM;for(let k=0;k<12;k++){const ym=addMonths(curYM+'-01',k).slice(0,7);if(!allMovsT().some(m=>m.tipo==='Receita'&&isHon(m.grupo)&&m.data.startsWith(ym))){ini=ym;break}}
   const P={ini,qtd:1,dia:10,treze:true,sel:new Set(ativos.filter(c=>temHon(c)).map(c=>c.id))};
   const plano=()=>{
     const out=[],pul=[];
@@ -5272,6 +5278,20 @@ main.addEventListener('click',e=>{const b=e.target.closest('.mpick');if(!b)retur
 {RENDER_ANTES.push(()=>{fecharMpick()});}
 
 /* ================= RECEBIMENTO / PAGAMENTO PARCIAL ================= */
+function openNaoRecebe(id){
+  const m=findMov(id);if(!m||m.status==='Pago'||m.tipo!=='Receita')return;
+  const c=cliById(clienteDe(m));const P={motivo:'atraso',obs:''};
+  dlg.innerHTML=`<div class="dhead"><div><h3>Receita que não será recebida</h3><div class="muted" style="font-size:13px">${esc(m.descricao)}${c?', '+esc(c.nome):''}, ${brl2(m.valor)}, vencimento ${dBR(m.data)}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  <div class="dbody"><div class="fgrid"><label>Motivo<select data-n="motivo">${Object.entries(MOT_PERDA).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
+    <label>Observação (opcional)<input type="text" data-n="obs" maxlength="200" placeholder="Ex.: protestado; cliente desligado em jan/2027"></label></div>
+    <p class="hint" style="margin-top:12px">O lançamento continua guardado, mas sai dos pendentes, dos totais, do fluxo de caixa previsto e das cobranças. Para ver ou desfazer: Movimentações › Situação › "Não serão recebidas".</p></div>
+  <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-ok>Confirmar</button></span></div>`;
+  dlg.oninput=dlg.onchange=e=>{const k=e.target.dataset.n;if(k)P[k]=e.target.value};
+  dlg.onclick=e=>{if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}if(!e.target.closest('[data-ok]'))return;
+    if(m.origem==='mf'){m.mfk=m.mfk||mfKey(m);m.editado=true}
+    m.perdida={em:todayISO,motivo:P.motivo,obs:String(P.obs||'').trim().slice(0,200)};
+    S._acao=`Não será recebida: ${m.descricao} (${brl2(m.valor)})`;putMov(m);dlg.close();render();toast(`${brl2(m.valor)} marcado como não será recebido`)};
+  if(!dlg.open)dlg.showModal()}
 function openParcial(id){
   const m=findMov(id);if(!m||m.status==='Pago')return;
   const rec=m.tipo==='Receita',palavra=rec?'recebido':'pago';
@@ -5626,7 +5646,7 @@ function ofxPicker(r,i){const t=r.t;const cs=clientes();
       <div style="font-size:12px;margin-top:4px" class="${r.sel.size?(ok?'pos':'neg'):'muted'}">Marcados: ${brl2(soma)} de ${brl2(t.valor)}${r.sel.size&&!ok?' (diferente do banco)':''}</div>`:'<div class="muted" style="font-size:12px;margin-top:4px">Nenhum lançamento deste cliente perto dessa data.</div>'):'<div class="muted" style="font-size:12px;margin-top:4px">Digite o cliente. Da próxima vez o sistema lembra que este pagador é dele.</div>'}
   </div>`}
 function sugestaoOFX(t,conta,usados){
-  const ofxUsado=allMovs().some(m=>m.ofx===t.fitid);if(ofxUsado)return{acao:'dup'};
+  const ofxUsado=allMovsT().some(m=>m.ofx===t.fitid);if(ofxUsado)return{acao:'dup'};
   if((cfg().ofxIgn||[]).includes(t.fitid))return{acao:'ign',ja:true};
   const memo=normDesc(t.memo);
   const cidMap=ofxPagCli(t);
@@ -7415,13 +7435,13 @@ const NAO_DUP_RE=/metade|parcela|parc\.|\d+\s*\/\s*\d+/i;
 /* mapa cliente|mês (pelo vencimento) -> honorários lançados, separado em mensal e adicional */
 function honMapa(){
   const M=new Map();
-  for(const m of allMovs()){if(m.tipo!=='Receita'||!isHon(m.grupo))continue;const cid=clienteDe(m);if(!cid)continue;
+  for(const m of allMovsT()){if(m.tipo!=='Receita'||!isHon(m.grupo))continue;const cid=clienteDe(m);if(!cid)continue;
     const k=cid+'|'+String(m.data||'').slice(0,7);let o=M.get(k);if(!o){o={men:[],ad:[]};M.set(k,o)}(is13m(m)?o.ad:o.men).push(m)}
   return M;
 }
 const cliMensal=c=>c&&c.status==='Ativo'&&!ehPropria(c)&&!c.permuta&&perDe(c)==='mensal'&&+c.honorario_mensal>0;
 /* cache: refaz só quando lançamentos, clientes ou configuração mudam (o selo de Pendências roda a cada tela) */
-function honSig(){let n=0,v=0,p=0,d=0;for(const k in S.mov)for(const m of S.mov[k].itens||[]){n++;v+=+m.valor||0;if(m.status==='Pago')p++;d+=(+String(m.data||'').replace(/\D/g,'')||0)%9973+(m.descricao||'').length}return n+'|'+Math.round(v*100)+'|'+p+'|'+d}
+function honSig(){let n=0,v=0,p=0,d=0;for(const k in S.mov)for(const m of S.mov[k].itens||[]){n++;v+=+m.valor||0;if(m.status==='Pago')p++;if(m.perdida)p+=100000;d+=(+String(m.data||'').replace(/\D/g,'')||0)%9973+(m.descricao||'').length}return n+'|'+Math.round(v*100)+'|'+p+'|'+d}
 const _honMemo={};function honMemo(nome,f){const sig=honSig();const c=_honMemo[nome];if(c&&c.sig===sig&&c.cl===clientes()&&c.cf===cfg()&&c.d===todayISO)return c.v;const v=f();_honMemo[nome]={sig,cl:clientes(),cf:cfg(),d:todayISO,v};return v}
 function checagensHon(){return honMemo('chk',checagensHon0)}
 /* meses em que o cliente não deve honorário (permuta, ficou fora, sem mensalidade, antes do início): cfg().honIsento[cid][ym]={m,obs,em} */
@@ -7455,14 +7475,14 @@ function inadLinhas0(ano){
   const out=[];if(!fimYM)return out;
   for(const c of clientes()){if(ehPropria(c)||c.permuta||perDe(c)!=='mensal')continue;
     const ent=ajEntrada(c);let ini=ano+'-01';if(ent&&ent>ini)ini=ent;
-    const r={c,esp:0,pago:0,atr:0,aberto:0,semLanc:[],isentos:[]};
+    const r={c,esp:0,pago:0,atr:0,aberto:0,perd:0,semLanc:[],isentos:[]};
     for(let ym=ini;ym<=fimYM;ym=addMonths(ym+'-01',1).slice(0,7)){
       const o=M.get(c.id+'|'+ym),men=o?o.men:[];
-      for(const m of men){const v=+m.valor||0;if(m.status==='Pago')r.pago+=v;else if(vencido(m))r.atr+=v;else r.aberto+=v}
+      for(const m of men){const v=+m.valor||0;if(m.perdida&&m.status!=='Pago'){r.perd+=v;continue}if(m.status==='Pago')r.pago+=v;else if(vencido(m))r.atr+=v;else r.aberto+=v}
       if(c.status!=='Ativo'&&!men.length)continue;
       if(!men.length&&honIsento(c.id,ym)){r.isentos.push(ym);continue}
       const h=+cliEm(c,ym).honorario||0;if(!h&&!men.length)continue;
-      r.esp+=men.length?men.reduce((a,m)=>a+(+m.valor||0),0):h;if(!men.length)r.semLanc.push(ym)}
+      r.esp+=men.length?men.filter(m=>!m.perdida||m.status==='Pago').reduce((a,m)=>a+(+m.valor||0),0):h;if(!men.length)r.semLanc.push(ym)}
     r.falta=r.semLanc.reduce((a,ym)=>a+(+cliEm(c,ym).honorario||0),0);
     if(r.esp>0)out.push(r)}
   return out.sort((a,b)=>(b.atr+b.falta)-(a.atr+a.falta)||a.c.nome.localeCompare(b.c.nome,'pt-BR'));
