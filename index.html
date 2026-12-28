@@ -5893,7 +5893,7 @@ function ajLinhas(ano){
   return clientes().filter(c=>!ehPropria(c)&&c.status==='Ativo'&&perDe(c)==='mensal'&&ativoEm(c,ref)&&ativoEm(c,desde)&&cliEm(c,ref).honorario>0)
     .map(c=>{
       const e0=cliEm(c,ref),e1=cliEm(c,desde),I=A.ind[c.id]||{};
-      const ent=ajEntrada(c),recente=!!ent&&ent>=(ano-1)+'-11'&&ent<=ano+'-01';
+      const ent=ajEntrada(c),recente=!!ent&&ent>=(ano-1)+'-09'&&ent<=ano+'-01';
       const pac=c.reaj_prox&&c.reaj_prox>desde?c.reaj_prox:null;
       const modo=pac?'pac':I.modo||(I.fora?'nao':recente?'nao':'sim'),auto=!pac&&!I.modo&&!I.fora&&recente;
       const atual=e0.honorario,pct=I.pct??A.pct,fechado=I.fechado??null;
@@ -5941,7 +5941,7 @@ function vAjuste(){
     <label>Arredondar para<select data-act="ajArred">${[['0','centavos'],['1','R$ 1'],['5','R$ 5'],['10','R$ 10']].map(([v,n])=>`<option value="${v}"${A.arred===v?' selected':''}>${n}</option>`).join('')}</select></label>
     <label>Buscar cliente<input type="text" data-act="ajQ" value="${esc(S.ajQ||'')}" placeholder="Nome"></label>
   </div>
-  <p class="hint" style="margin:10px 0 0">Novo honorário = valor fechado, se houver; senão o atual mais o % individual (vazio usa o geral), arredondado. ${mesAno(ano+'-01')} continua com o valor antigo. MEI só paga o adicional se "Cobra 13º" estiver marcado. Quem entrou entre ${mesAno((ano-1)+'-11')} e ${mesAno(ano+'-01')} fica sem ajuste automaticamente; "Pacote até" guarda no cadastro o mês do próximo reajuste.${A.aplicado?` Última aplicação: ${dBR(A.aplicado.em)}, ${A.aplicado.n} cliente(s).`:''}</p></div>
+  <p class="hint" style="margin:10px 0 0">Novo honorário = valor fechado, se houver; senão o atual mais o % individual (vazio usa o geral), arredondado. ${mesAno(ano+'-01')} continua com o valor antigo. MEI só paga o adicional se "Cobra 13º" estiver marcado. Quem entrou entre ${mesAno((ano-1)+'-09')} e ${mesAno(ano+'-01')} fica sem ajuste automaticamente (sobe no fevereiro seguinte); "Pacote até" guarda no cadastro o mês do próximo reajuste.${A.aplicado?` Última aplicação: ${dBR(A.aplicado.em)}, ${A.aplicado.n} cliente(s).`:''}</p></div>
   <div class="tscroll"><table><thead><tr><th class="l">Cliente (${R.total})</th><th class="l">Ajuste</th><th>Atual</th><th>% indiv.</th><th>Valor fechado</th><th>13º</th><th>Novo</th><th>Diferença</th><th class="l">Situação</th></tr></thead><tbody>${rows||`<tr><td colspan="9" class="l muted">${L.length?'Nenhum cliente com esse nome.':'Nenhum cliente ativo com honorário mensal.'}</td></tr>`}</tbody></table></div>
   <p class="hint" style="margin-top:8px">Não aparecem: escritório próprio, clientes inativos, cobrança trimestral, semestral, anual, avulsa ou permuta, e quem não tem honorário em ${mesAno(ano+'-01')}. Os valores desta tela ficam na área que só o administrador lê.</p>`;
 }
