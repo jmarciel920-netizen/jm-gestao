@@ -5510,7 +5510,7 @@ function quadroTarefas(D){
   const fut=[];for(const t of abertas){const st=stTar(t);if(st==='afazer'&&t.data>d7&&!tqFAtivo()&&!S.kbFut){fut.push(t);continue}(col[st]||col.afazer).push(t)}futuras=fut.length;
   for(const k of ['afazer','andamento','aguardando'])col[k].sort(tqOrdem);
   const nCol={afazer:col.afazer.length+futuras,andamento:col.andamento.length,aguardando:col.aguardando.length};
-  col.concluida=D.tRecentes;const nC=col.concluida.length;if(!S.recAll)col.concluida=col.concluida.slice(0,10);
+  col.concluida=(S.tqF||{}).q?tarefas().filter(t=>t.feito_em&&tqPassa(t)).sort((a,b)=>String(b.feito_em).localeCompare(String(a.feito_em))):D.tRecentes;const nC=col.concluida.length;if(!S.recAll)col.concluida=col.concluida.slice(0,10);
   return `<div class="panel tk-sec"><h3 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Tarefas <button type="button" class="linkbtn" data-act="tqCnt" data-st="" title="Abrir a lista das tarefas em aberto" style="font-size:13px;font-weight:500;color:var(--muted-fg)">${abertas.length} em aberto</button><span style="margin-left:auto;display:flex;gap:8px;align-items:center">${PODE_TAR?`<button type="button" class="btn small" data-act="tqModelos">${ic('etapas')}Modelos</button>`:''}${tog}</span></h3>
     ${tqFiltroBar()}
     ${PODE_TAR?'<p class="hint" style="margin:0 0 10px">Arraste o cartão para outra coluna ou use a lista de situação dele: isso muda só a situação. A ordem dentro da coluna é automática (vencidas, prazo e prioridade). Em andamento e aguardando cliente não contam como atrasadas.</p>':''}
@@ -8304,6 +8304,9 @@ function tqLista(){
     ${PODE_TAR&&!sel?`<form class="tq-quick" data-tqform autocomplete="off"><span class="tq-plus" aria-hidden="true">+</span><input name="q" type="text" aria-label="Adicionar tarefa" placeholder="${S.tqData&&S.tqData!==todayISO?`Nova tarefa para ${S.tqData===am?'amanhã':dBR(S.tqData)}`:'Adicionar tarefa: “Enviar DAS Metal tech amanhã”'}"><button class="btn primary small" type="submit">Adicionar</button></form><div class="tq-prev" aria-live="polite">${tqPrevHtml(null)}</div>`:''}
     ${tqFiltroBar()}
     ${soConc?(()=>{const lim=addDays(todayISO,-7),all=tarefas().filter(t=>t.feito_em&&tqPassa(t)).sort((a,b)=>String(b.feito_em).localeCompare(String(a.feito_em)));const l=S.concTodas?all:all.filter(t=>t.feito_em>=lim);return `<p class="hint" style="margin:0 0 6px">${S.concTodas?`Todas as concluídas: ${all.length}.`:`Concluídas nos últimos 7 dias: ${l.length}.`} <button class="linkbtn" data-act="concTodas" style="color:var(--primary)">${S.concTodas?'Ver só os últimos 7 dias':`Ver todas (${all.length})`}</button></p>`+(l.length?`<ul class="list tq-ul">${l.map(itemTarefa).join('')}</ul>`:'<p class="hint">Nenhuma tarefa concluída com esses filtros.</p>')})()
+      :(S.tqF||{}).q&&!(S.tqF||{}).st?(()=>{const cc=tarefas().filter(t=>t.feito_em&&tqPassa(t)).sort((a,b)=>String(b.feito_em).localeCompare(String(a.feito_em)));
+          const gc=cc.length?`<div class="tq-g" data-g="conc"><div class="tq-gh">Concluídas que combinam com a busca <small>${cc.length}</small></div><ul class="list tq-ul">${cc.slice(0,S.recAll?9999:20).map(itemTarefa).join('')}</ul>${cc.length>20?`<button class="linkbtn" data-act="recAll" style="color:var(--primary);font-size:12px">${S.recAll?'Mostrar menos':`Ver todas as ${cc.length}`}</button>`:''}</div>`:'';
+          return (ab.length?grupos:'')+gc||`<div class="tq-vazio"><b>Nenhuma tarefa encontrada</b><span>Nenhuma tarefa, aberta ou concluída, tem "${esc(S.tqF.q)}" no título, na observação ou no cliente.</span></div>`})()
       :ab.length?grupos:tqFAtivo()?`<div class="tq-vazio"><b>Nenhuma tarefa com esses filtros</b><span>Mude a busca ou clique em Limpar filtros.</span></div>`:`<div class="tq-vazio"><span class="ok">${ic('check')}</span><b>Nenhuma tarefa em aberto</b><span>Use o campo acima para criar a primeira.</span></div>`}
     ${sel?`<div class="tq-bar" role="toolbar" aria-label="Ações nas tarefas selecionadas"><span><b data-tqn>${nSel}</b><span class="lg" data-tqtxt> selecionada${nSel===1?'':'s'}</span><span class="sm2"> sel.</span></span>
       <button type="button" class="btn primary small" data-act="tqLote" data-p="concluir"${nSel?'':' disabled'}>${ic('check')}Concluir</button>
@@ -8474,7 +8477,7 @@ function tqFiltroBar(){
   const F=S.tqF||{},sel=(k,lab,ops)=>`<select data-tqf="${k}" aria-label="${lab}"><option value="">${lab}</option>${ops.map(([v,n])=>`<option value="${esc(v)}"${F[k]===v?' selected':''}>${esc(n)}</option>`).join('')}</select>`;
   const cids=new Set(tarefas().map(t=>t.cliente_id).filter(Boolean));
   const clis=clientes().filter(c=>cids.has(c.id)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(c=>[c.id,c.nome]);
-  return `<div class="tq-fbar" role="search"><input type="search" data-tqf="q" value="${esc(F.q||'')}" placeholder="Buscar por título, observação ou cliente" aria-label="Buscar tarefas">
+  return `<div class="tq-fbar" role="search"><label class="tq-busca"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" data-tqf="q" value="${esc(F.q||'')}" placeholder="Pesquisar tarefa (título, observação ou cliente), abertas e concluídas" aria-label="Pesquisar tarefas"></label>
     ${sel('st','Situação',[['afazer','A fazer'],['andamento','Em andamento'],['aguardando','Aguardando cliente'],['concluida','Concluídas']])}
     ${sel('cli','Cliente',[['_sem','Sem cliente'],...clis])}
     ${sel('prio','Prioridade',TQ_PRIO.slice().reverse())}
@@ -8497,7 +8500,9 @@ function tqSelos(t){
 }
 (()=>{const st=document.createElement('style');st.textContent=`
 .tq-fbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
-.tq-fbar input[type=search]{flex:1 1 220px;min-width:0}
+.tq-busca{flex:1 1 260px;min-width:0;display:flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:8px;padding:0 10px;background:var(--card);color:var(--muted-fg)}
+.tq-busca:focus-within{border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 14%,transparent)}
+.tq-busca input{flex:1;min-width:0;border:0!important;box-shadow:none!important;background:none;outline:none;height:34px;padding:0}
 .tq-fbar select{flex:0 1 auto;max-width:170px;height:34px;font-size:13px}
 .tq-sel{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;font-size:11.5px;color:var(--muted-fg)}
 .tq-sel svg{width:12px;height:12px;vertical-align:-2px}
