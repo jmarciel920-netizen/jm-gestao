@@ -8481,7 +8481,7 @@ function tqSelos(t){
   if(tqVencida(t)&&!tarAtrasada(t))out.push(`<span class="neg">vencida ${dBR(t.data).slice(0,5)}</span>`);
   else if(!t.feito_em&&!t.data)out.push('<span>sem prazo</span>');
   const et=Array.isArray(t.etapas)?t.etapas:[];if(et.length)out.push(`<span>${ic('etapas')} ${et.filter(x=>x.ok).length}/${et.length} etapas</span>`);
-  const fu=!t.feito_em&&t.status==='aguardando'&&t.aguarda&&t.aguarda.fu,hj=tqHojeCba();if(fu)out.push(tqCobrarHoje(t)?`<span class="neg">cobrar cliente ${fu===hj?'hoje':'desde '+dBR(fu).slice(0,5)}</span>`:`<span>cobrar em ${dBR(fu).slice(0,5)}</span>`);
+  const fu=!t.feito_em&&t.status==='aguardando'&&t.aguarda&&t.aguarda.fu,hj=tqHojeCba();if(fu)out.push(tqCobrarHoje(t)?`<span class="neg">cobrar cliente ${fu===hj?'hoje':'desde '+dBR(fu).slice(0,5)}</span>`:t.aguarda.ult&&t.aguarda.ult>=fu?`<span>cobrado em ${dBR(t.aguarda.ult).slice(0,5)}</span>`:`<span>cobrar em ${dBR(fu).slice(0,5)}</span>`);
   return out.join('');
 }
 (()=>{const st=document.createElement('style');st.textContent=`
