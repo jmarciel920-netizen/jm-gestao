@@ -2677,6 +2677,7 @@ function gerarHonDialog(){
       const ym=addMonths(P.ini+'-01',k).slice(0,7),[y,mo]=ym.split('-').map(Number),last=new Date(y,mo,0).getDate();
       for(const c of ativos){
         const E=cliEm(c,ym);if(E.status==='Inativo'||!P.sel.has(c.id)||!(E.honorario>0))continue;
+        if(typeof ctTravado==='function'&&ctTravado(c)){if(!pul.ct)pul.ct=new Set();pul.ct.add(c.nome);continue}
         const dia=Math.min(+c.dia_vencimento||diaHist(c)||+P.dia||10,last),data=ym+'-'+pad(dia);
         const vezes=[false];if(P.treze&&mo===12&&E.treze)vezes.push(true);
         for(const t of vezes){
@@ -2698,7 +2699,7 @@ function gerarHonDialog(){
         <label>Dia de vencimento para quem não tem no cadastro nem histórico<input type="number" min="1" max="31" data-p="dia" value="${P.dia}"></label>
         <label style="flex-direction:row;align-items:center;gap:8px;color:var(--fg);margin-top:22px"><input type="checkbox" data-p="treze"${P.treze?' checked':''}> 13º honorário em dezembro, para clientes com 13º (lançamento separado)</label>
       </div>
-      <div class="sumline" style="margin-top:14px"><span><b>${out.length}</b> cobranças a gerar, total <b>${brl2(tot)}</b></span>${pul.length?`<span>${pul.length} já existem e serão puladas</span>`:''}${semHon.length?`<span>${semHon.length} cliente(s) ativos sem honorário no cadastro</span>`:''}</div>
+      <div class="sumline" style="margin-top:14px"><span><b>${out.length}</b> cobranças a gerar, total <b>${brl2(tot)}</b></span>${pul.length?`<span>${pul.length} já existem e serão puladas</span>`:''}${semHon.length?`<span>${semHon.length} cliente(s) ativos sem honorário no cadastro</span>`:''}${pul.ct&&pul.ct.size?`<span class="neg" title="${esc([...pul.ct].join(', '))}">${pul.ct.size} cliente(s) novo(s) sem contrato assinado ficaram de fora: ${esc([...pul.ct].slice(0,3).join(', '))}${pul.ct.size>3?'…':''}</span>`:''}</div>
       <div class="fl">Clientes <span><button class="linkbtn" data-sel="all" style="color:var(--primary)">marcar todos</button> · <button class="linkbtn" data-sel="none" style="color:var(--primary)">desmarcar todos</button></span></div>
       <div class="tscroll" style="max-height:300px;overflow:auto;margin-top:6px"><table><thead><tr><th>Cliente</th><th class="l">Grupo</th><th>Honorário</th><th>Vence dia</th></tr></thead><tbody>
       ${ativos.map(c=>`<tr><td><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-c="${esc(c.id)}"${P.sel.has(c.id)?' checked':''}${temHon(c)?'':' disabled'}> ${esc(c.nome)}</label></td><td class="l muted">${esc(grupoRegime(c.regime))}</td><td>${temHon(c)?honCell(c):'<span class="muted">sem valor</span>'}</td><td class="muted">${c.dia_vencimento||(diaHist(c)?`${diaHist(c)} (último lançamento)`:`${P.dia} (padrão)`)}</td></tr>`).join('')}
@@ -7964,6 +7965,106 @@ try{S.mVista=localStorage.getItem('jm_mVista')||'lista'}catch(e){}
 {const _vM=vMov;vMov=function(){if(S.mVista==='extrato'&&!EQUIPE)return vMovExtrato();const h=_vM.apply(this,arguments);return EQUIPE?h:h.replace('<div class="bar-tools">','<div class="bar-tools">'+extToggle())}}
 main.addEventListener('click',e=>{const b=e.target.closest('[data-act="mVista"]');if(!b)return;e.preventDefault();S.mVista=b.dataset.v;try{localStorage.setItem('jm_mVista',S.mVista)}catch(_){}render()});
 main.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList?.contains('ext-click'))e.target.click()});
+
+/* ================= TRAVA DE CONTRATO (dez/2026) =================
+   Campos novos do cliente, todos privados (não estão em PUB_CLI): vão para financeiro/clientes, que só o dono lê e grava.
+     contrato_st: 'sem' | 'aguardando' | 'assinado'   contrato_em: data da assinatura (ISO)
+     contrato_exc_motivo / contrato_exc_ate / contrato_exc_em: exceção liberada pelo dono, com motivo e prazo
+     cadastro_em: dia em que o cliente foi cadastrado (clientes novos)
+   Base: financeiro/config.contratoBase = ids dos clientes que já existiam quando a trava entrou. Esses não são bloqueados,
+   só aparecem nas Pendências e no relatório. Cliente novo (fora da base) só gera honorário com contrato assinado com data
+   ou com exceção dentro do prazo. MEI com honorário abaixo de R$ 200 não é aceito, salvo cliente cadastrado em 2026. */
+const CT_ST={sem:'Sem contrato',aguardando:'Aguardando assinatura',assinado:'Assinado'};
+const ctBase=()=>{const b=cfg().contratoBase;return Array.isArray(b)?b:null};
+const ctNovo=c=>{const b=ctBase();return !!b&&!b.includes(c.id)};
+const ctAssinado=c=>c.contrato_st==='assinado'&&/^\d{4}-\d{2}-\d{2}$/.test(c.contrato_em||'');
+const ctExcVale=c=>!!(c.contrato_exc_motivo&&c.contrato_exc_ate&&c.contrato_exc_ate>=todayISO);
+const ctLiberado=c=>ctAssinado(c)||ctExcVale(c);
+const ctTravado=c=>ctNovo(c)&&!ctLiberado(c);
+const ctSit=c=>ctAssinado(c)?`Assinado em ${dBR(c.contrato_em)}`:ctExcVale(c)?`Exceção até ${dBR(c.contrato_exc_ate)}`:(c.contrato_exc_ate&&c.contrato_exc_ate<todayISO?'Exceção vencida':CT_ST[c.contrato_st]||'Sem contrato');
+/* MEI abaixo de R$ 200: só aceito para cliente cadastrado em 2026 (todos os da base contam como 2026) */
+const ctMeiIsento=c=>!ctNovo(c)||String(c.cadastro_em||todayISO)<'2027-01-01';
+const ctMeiBarra=(c,regime,hon)=>/^mei$/i.test(String(regime||''))&&hon>0&&hon<200&&!ctMeiIsento(c);
+/* a trava só passa a valer quando o dono clica em "Ativar a trava" (Clientes › Contratos): grava a lista de quem já era cliente */
+function ctAtivar(){if(EQUIPE||!finOk()||ctBase())return false;const L=clientes();if(!L.length)return false;
+  S._acao='Trava de contrato ativada: registro dos clientes que já existiam';setCfg({contratoBase:L.map(c=>c.id),contratoDesde:todayISO});return true}
+function ctBloco(c,novo){
+  const st=c.contrato_st||(novo?'':'sem'),exc=c.contrato_exc_motivo?{m:c.contrato_exc_motivo,a:c.contrato_exc_ate||'',e:c.contrato_exc_em||''}:null;
+  return `<div class="fl" id="ctBox" style="margin-top:12px;border:1px solid var(--border);border-radius:10px;padding:10px 12px">Contrato de prestação de serviços
+    <div class="fgrid" style="margin-top:6px">
+      <label>Situação do contrato<select data-k="contrato_st">${novo?'<option value="">Escolha…</option>':''}${Object.entries(CT_ST).map(([k,n])=>`<option value="${k}"${st===k?' selected':''}>${n}</option>`).join('')}</select></label>
+      <label data-ctem${st==='assinado'?'':' hidden'}>Assinado em<input type="date" data-k="contrato_em" value="${esc(c.contrato_em||'')}" max="${todayISO}"></label>
+    </div>
+    <div data-ctexc style="margin-top:6px">${exc?`<p class="hint" style="margin:0">Exceção liberada${exc.e?` em ${dBR(exc.e)}`:''}: ${esc(exc.m)}. Vale até ${exc.a?dBR(exc.a):'—'}${exc.a&&exc.a<todayISO?' <b class="neg">(vencida)</b>':''}. <button type="button" class="linkbtn" data-ctexcdel style="color:var(--destructive)">Encerrar exceção</button></p>`
+      :`<button type="button" class="linkbtn" data-ctexcabre style="color:var(--primary)">Liberar exceção (sem contrato assinado)</button>`}
+      <div data-ctexcform hidden class="fgrid" style="margin-top:6px"><label>Motivo da exceção<input type="text" data-ctx="motivo" maxlength="200" placeholder="Ex.: contrato enviado, cliente assina na semana que vem"></label><label>Vale até<input type="date" data-ctx="ate" min="${todayISO}" max="${addDays(todayISO,90)}"></label></div></div>
+    <p class="hint" style="margin:6px 0 0">${novo?'Cliente novo só gera honorário com o contrato assinado (com a data) ou com uma exceção liberada por você, com motivo e prazo.':ctNovo(c)?(ctLiberado(c)?'Liberado para gerar honorários.':'<b class="neg">Sem contrato assinado: este cliente não entra no Gerar honorários.</b>'):'Cliente que já existia antes da trava: não é bloqueado; sem contrato assinado ele aparece nas Pendências e no relatório de contratos.'}</p></div>`;
+}
+if(!EQUIPE){
+  CLI_FICHA.push(function(id,pre){
+    const c0=id?cliById(id):null,novo=!c0;const g=dlg.querySelector('#obrBox');if(!g)return;
+    g.insertAdjacentHTML('beforebegin',ctBloco(c0||pre?.dados||{},novo));
+    const box=dlg.querySelector('#ctBox');const X={motivo:'',ate:'',del:false,abre:false};
+    box.addEventListener('change',e=>{if(e.target.dataset.k==='contrato_st'){const l=box.querySelector('[data-ctem]');if(l)l.hidden=e.target.value!=='assinado'}
+      const k=e.target.dataset.ctx;if(k)X[k]=e.target.value});
+    box.addEventListener('input',e=>{const k=e.target.dataset.ctx;if(k)X[k]=e.target.value});
+    const _clk=dlg.onclick;
+    dlg.onclick=e=>{
+      if(e.target.closest('[data-ctexcabre]')){X.abre=true;box.querySelector('[data-ctexcform]').hidden=false;box.querySelector('[data-ctexcabre]').hidden=true;box.querySelector('[data-ctx="motivo"]').focus();return}
+      if(e.target.closest('[data-ctexcdel]')){X.del=true;box.querySelector('[data-ctexc] p').innerHTML='A exceção será encerrada ao salvar.';return}
+      if(!e.target.closest('[data-save]'))return _clk&&_clk(e);
+      const sel=dlg.querySelector('[data-k="contrato_st"]').value,em=dlg.querySelector('[data-k="contrato_em"]').value;
+      const reg=novo?(dlg.querySelector('[data-k="regime"]')||{}).value||(pre?.dados||{}).regime||'MEI':null;
+      const temExc=X.abre&&String(X.motivo).trim()&&X.ate;
+      if(X.abre&&(String(X.motivo).trim()||X.ate)&&!temExc){toast('Para liberar a exceção, informe o motivo e até quando ela vale');return}
+      if(X.abre&&X.ate&&X.ate<todayISO){toast('O prazo da exceção não pode ser no passado');return}
+      if(sel==='assinado'&&!/^\d{4}-\d{2}-\d{2}$/.test(em)){toast('Informe a data em que o contrato foi assinado');return}
+      if(sel==='assinado'&&em>todayISO){toast('A data da assinatura não pode ser depois de hoje');return}
+      if(novo&&ctBase()){
+        if(!sel){toast('Escolha a situação do contrato');return}
+        if(sel==='sem'&&!temExc){toast('Sem contrato assinado o cliente não segue. Escolha "Aguardando assinatura" ou "Assinado" (com a data), ou libere uma exceção com motivo e prazo.');return}
+        const hon=r2(parseBR((dlg.querySelector('[data-k="honorario_mensal"]')||{}).value||'0'));
+        if(ctMeiBarra({cadastro_em:todayISO,id:'_novo'},reg,hon)){toast('MEI novo não entra com honorário abaixo de R$ 200,00');return}
+      }
+      const n0=clientes().length,cid=c0?c0.id:null;
+      _clk&&_clk(e);if(dlg.open)return;
+      const c=cid?cliById(cid):clientes()[n0];if(!c)return;
+      if(sel==='assinado'){c.contrato_st='assinado';c.contrato_em=em}else if(sel){c.contrato_st=sel;delete c.contrato_em}
+      if(novo)c.cadastro_em=todayISO;
+      if(X.del){delete c.contrato_exc_motivo;delete c.contrato_exc_ate;delete c.contrato_exc_em}
+      if(temExc){c.contrato_exc_motivo=String(X.motivo).trim().slice(0,200);c.contrato_exc_ate=X.ate;c.contrato_exc_em=todayISO}
+      S._acao=`Contrato de ${c.nome}: ${ctSit(c)}`;salvar('cadastros','clientes');render()};
+  });
+  /* MEI abaixo de R$ 200 também na mudança de regime ou honorário */
+  {const _or=openRegime;openRegime=function(cid,modo){S._regCid=cid;return _or(cid,modo)}}
+  document.addEventListener('click',e=>{if(!e.target.closest('[data-rsave]')||!dlg.open)return;const h=dlg.querySelector('[data-r="honorario"]'),r=dlg.querySelector('[data-r="regime"]');if(!h||!r)return;
+    const c=S._regCid?cliById(S._regCid):null;if(!c)return;const alvo=c;
+    if(ctMeiBarra(alvo,r.value,r2(parseBR(h.value)))){e.preventDefault();e.stopImmediatePropagation();toast('MEI cadastrado a partir de 2027 não pode ter honorário abaixo de R$ 200,00')}},true);
+  /* Pendências */
+  {const _p=pendencias;pendencias=function(){const P=_p();try{
+    const at=clientes().filter(c=>c.status==='Ativo'&&!ehPropria(c));const ab=(c,t)=>`<button class="btn small" data-act="pCli" data-id="${esc(c.id)}">${t}</button>`;
+    const novos=at.filter(ctTravado),velhos=at.filter(c=>!ctNovo(c)&&!ctLiberado(c));
+    const add=(sec,L,m)=>{if(L.length)P.push({sec,itens:L.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(c=>({t:c.nome,m:m(c),b:ab(c,'Abrir ficha')}))})};
+    add('Clientes novos sem contrato assinado (não geram honorário)',novos,c=>ctSit(c)+(c.cadastro_em?`, cadastrado em ${dBR(c.cadastro_em)}`:''));
+    add('Clientes ativos sem contrato assinado',velhos,c=>ctSit(c)+'. Registre a data da assinatura na ficha, se já tiver.');
+  }catch(e){console.error(e)}return P}}
+  /* relatório: aba Contratos em Clientes */
+  CLI_ABAS.push({v:'contratos',nome:'Contratos',fn:()=>{
+    const at=clientes().filter(c=>c.status==='Ativo'&&!ehPropria(c)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+    const so=S.ctSo!==false,L=so?at.filter(c=>!ctAssinado(c)):at;const n=at.filter(c=>!ctAssinado(c)).length;
+    const ativ=ctBase()?`<p class="hint" style="margin:0 0 10px">Trava ativa desde ${dBR(cfg().contratoDesde||todayISO)}: quem já era cliente nessa data não é bloqueado.</p>`
+      :`<div class="panel" style="border-color:var(--primary)"><h3>A trava de contrato ainda não está ativa</h3><p class="hint" style="margin:0 0 8px">Ao ativar, os ${clientes().length} clientes de hoje ficam registrados como "já eram clientes" (não são bloqueados). Daí em diante, cliente novo só gera honorário com contrato assinado ou exceção sua.</p><button class="btn primary" data-act="ctAtivar">Ativar a trava de contrato</button></div>`;
+    return ph('Clientes','Contratos de prestação de serviços')+cliTabs()+ativ+`<div class="panel"><h3 style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">Clientes ativos sem contrato assinado <small>${n} de ${at.length}</small>
+      <label style="margin-left:auto;flex-direction:row;align-items:center;gap:6px;font-size:13px;font-weight:400"><input type="checkbox" data-act="ctSo"${so?' checked':''}> Só os sem contrato assinado</label><button class="btn small" data-act="ctCopia">Copiar lista</button></h3>
+      <div class="tbl-wrap"><table><thead><tr><th class="l">Cliente</th><th class="l">Regime</th><th class="l">Situação do contrato</th><th class="l">Trava</th><th></th></tr></thead><tbody>
+      ${L.map(c=>`<tr><td class="l"><span class="lname">${esc(c.nome)}</span></td><td class="l">${esc(c.regime||'')}</td><td class="l${ctLiberado(c)?'':' neg'}">${esc(ctSit(c))}</td><td class="l">${ctNovo(c)?(ctLiberado(c)?'liberado':'<b class="neg">bloqueado</b>'):'<span class="muted">não (já era cliente)</span>'}</td><td><button class="btn small" data-act="pCliI" data-id="${esc(c.id)}">Ficha</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">Todos os clientes ativos têm contrato assinado.</td></tr>'}
+      </tbody></table></div><p class="hint" style="margin-top:8px">Clientes que já existiam antes da trava não são bloqueados. Cliente novo sem contrato assinado (ou sem exceção dentro do prazo) fica fora do Gerar honorários.</p></div>`}});
+  main.addEventListener('change',e=>{if(e.target.matches('[data-act="ctSo"]')){S.ctSo=e.target.checked;render()}});
+  main.addEventListener('click',e=>{if(!e.target.closest('[data-act="ctAtivar"]'))return;e.preventDefault();if(!confirm(`Ativar a trava de contrato?\n\nOs ${clientes().length} clientes de hoje ficam registrados como "já eram clientes" e não serão bloqueados. Cliente cadastrado depois disso só gera honorário com contrato assinado (com data) ou exceção liberada por você.`))return;if(ctAtivar()){render();toast('Trava de contrato ativada')}else toast('Não deu para ativar agora: espere os dados carregarem e tente de novo')});
+  main.addEventListener('click',e=>{if(!e.target.closest('[data-act="ctCopia"]'))return;e.preventDefault();
+    const L=clientes().filter(c=>c.status==='Ativo'&&!ehPropria(c)&&!ctAssinado(c)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(c=>`${c.nome}\t${ctSit(c)}`);
+    navigator.clipboard?.writeText(L.join('\n')).then(()=>toast(`${L.length} cliente(s) copiados`),()=>toast('Não deu para copiar'))});
+}
 
 /* ================= LAYOUT 2027 (dez/2026): padrões de tela =================
    Só interface. Menu "Mais" nas ações do topo, filtros recolhíveis no celular, cartões que não estouram,
