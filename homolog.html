@@ -1561,7 +1561,7 @@ let _cfgC=null,_cfgA=null,_cfgB=null;
 const cfg=()=>{const a=S.cfg.geral||{},b=(S.fin&&S.fin.config)||null;if(!b)return a;if(_cfgA===a&&_cfgB===b)return _cfgC;_cfgA=a;_cfgB=b;return _cfgC={...a,...b}};
 /* configurações sem valor (obrigações, feriados, aniversários) ficam em config/geral, que a equipe lê;
    todo o resto (contas, saldos, cobrança, Pix, backups...) fica em financeiro/config, que só o dono lê */
-const PUB_CFG=new Set(['obrigTpl','obrigDesde','feriadosMun','parabens','vinculos','naoDup','consultaCnpj','obgMin','sincronizadoEm','soUteis']);
+const PUB_CFG=new Set(['obrigTpl','obrigDesde','feriadosMun','parabens','vinculos','naoDup','consultaCnpj','obgMin','sincronizadoEm','soUteis','tarModelos']);
 function setCfg(patch){
   const pub={},pri={};for(const [k,v] of Object.entries(patch))(EQUIPE||!UNIF||PUB_CFG.has(k)?pub:pri)[k]=v;
   if(Object.keys(pub).length){S.cfg.geral={...(S.cfg.geral||{}),...pub};salvar('config','geral')}
@@ -5511,7 +5511,7 @@ function quadroTarefas(D){
   for(const k of ['afazer','andamento','aguardando'])col[k].sort(tqOrdem);
   const nCol={afazer:col.afazer.length+futuras,andamento:col.andamento.length,aguardando:col.aguardando.length};
   col.concluida=D.tRecentes;const nC=col.concluida.length;if(!S.recAll)col.concluida=col.concluida.slice(0,10);
-  return `<div class="panel tk-sec"><h3 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Tarefas <button type="button" class="linkbtn" data-act="tqCnt" data-st="" title="Abrir a lista das tarefas em aberto" style="font-size:13px;font-weight:500;color:var(--muted-fg)">${abertas.length} em aberto</button><span style="margin-left:auto">${tog}</span></h3>
+  return `<div class="panel tk-sec"><h3 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Tarefas <button type="button" class="linkbtn" data-act="tqCnt" data-st="" title="Abrir a lista das tarefas em aberto" style="font-size:13px;font-weight:500;color:var(--muted-fg)">${abertas.length} em aberto</button><span style="margin-left:auto;display:flex;gap:8px;align-items:center">${PODE_TAR?`<button type="button" class="btn small" data-act="tqModelos">${ic('etapas')}Modelos</button>`:''}${tog}</span></h3>
     ${tqFiltroBar()}
     ${PODE_TAR?'<p class="hint" style="margin:0 0 10px">Arraste o cartão para outra coluna ou use a lista de situação dele: isso muda só a situação. A ordem dentro da coluna é automática (vencidas, prazo e prioridade). Em andamento e aguardando cliente não contam como atrasadas.</p>':''}
     <div class="kb-wrap"><div class="kb">${KB_COLS.map(([k,n,cor])=>`<div class="kb-col" data-tcol="${k}"><div class="kb-h"><span class="dot" style="background:${cor}"></span>${n}<button type="button" class="linkbtn" data-act="tqCnt" data-st="${k}" title="Abrir a lista filtrada" style="margin-left:auto;font-size:12px;color:var(--muted-fg)">${k==='concluida'?nC:nCol[k]}</button></div>
@@ -8175,6 +8175,13 @@ const MODELOS_TAR={
   irpf:{nome:'Declaração de IRPF',re:/\birpf\b|\bimposto de renda\b|\bdeclaracao de ir\b/,etapas:['Pedir os documentos ao cliente','Conferir os informes de rendimentos','Lançar na declaração','Revisar com o cliente','Transmitir','Enviar recibo e DARF ao cliente']},
   baixa:{nome:'Baixa de empresa',re:/\bbaixa (de|da|do) (empresa|cnpj|mei)\b|\bencerramento\b|\bbaixar (a )?empresa\b/,etapas:['Verificar pendências e certidões','Entregar as declarações finais','Elaborar o distrato','Registrar a baixa na Junta Comercial','Baixar o CNPJ na Receita Federal','Baixar inscrições estadual e municipal','Inativar o cliente no sistema']}
 };
+/* modelos criados pelo usuário ficam em config/geral (tarModelos: {id:{nome,palavras:[],etapas:[]}}), sem valores; vêm antes dos prontos */
+const tqReEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function modelosTar(){const C=cfg().tarModelos||{},out={};
+  for(const [k,m] of Object.entries(C)){if(!m||!String(m.nome||'').trim()||!Array.isArray(m.etapas)||!m.etapas.length)continue;
+    const kw=(m.palavras||[]).map(norm).filter(x=>x.length>=2);
+    out[k]={nome:m.nome,etapas:m.etapas.map(String),palavras:m.palavras||[],re:kw.length?new RegExp('(^|\\s)('+kw.map(tqReEsc).join('|')+')(\\s|$)'):/(?!)/,proprio:true}}
+  return {...out,...MODELOS_TAR}}
 const tqDow=iso=>new Date(iso+'T12:00').getDay();
 const tqProxSeg=()=>addDays(todayISO,((8-tqDow(todayISO))%7)||7);
 const tqFimSem=()=>addDays(todayISO,(7-tqDow(todayISO))%7);
@@ -8239,20 +8246,20 @@ function tqParse(txt){
     if(cli){const re=new RegExp('(^|\\s)'+tqAcento(cli.nome.trim()).replace(/\s+/g,'\\s+')+'(?=\\s|$)','i');s=s.replace(re,' ')}}
   let titulo=s.replace(/\s+/g,' ').trim().replace(/\s+(para|pra|p\/|do|da|de|no|na|em|-|–)$/i,'').replace(/^(-|–)\s*/,'').trim();
   if(!titulo&&cli)titulo=cli.nome;
-  const nt=norm(titulo);let modelo=null;for(const [k,m] of Object.entries(MODELOS_TAR))if(m.re.test(nt)){modelo=k;break}
+  const nt=norm(titulo);let modelo=null;for(const [k,m] of Object.entries(modelosTar()))if(m.re.test(nt)){modelo=k;break}
   return{titulo,data,dataTxt,cli,modelo};
 }
 S.tqData=S.tqData||null;S.tqSemModelo=false;
 function tqPrevHtml(P){
   if(!P||!P.titulo)return `<span>Escreva a tarefa e, se quiser, o cliente e o dia: <i>Enviar DAS Metal tech amanhã</i>, <i>IRPF João 15/03</i>.</span>`;
   const d=P.data||S.tqData||todayISO;
-  return `<span class="p">${ic('hoje')} ${d===todayISO?'Hoje':d===addDays(todayISO,1)?'Amanhã':DIAS_C[tqDow(d)]+', '+dBR(d)}</span>${P.cli?`<span class="p">${ic('clientes')} ${esc(P.cli.nome)}</span>`:''}${P.modelo?`<button type="button" class="p${S.tqSemModelo?' off':''}" data-act="tqModTog" title="Clique para ${S.tqSemModelo?'usar':'não usar'} as etapas do modelo">${ic('etapas')} ${MODELOS_TAR[P.modelo].etapas.length} etapas de ${esc(MODELOS_TAR[P.modelo].nome)}</button>`:''}`;
+  return `<span class="p">${ic('hoje')} ${d===todayISO?'Hoje':d===addDays(todayISO,1)?'Amanhã':DIAS_C[tqDow(d)]+', '+dBR(d)}</span>${P.cli?`<span class="p">${ic('clientes')} ${esc(P.cli.nome)}</span>`:''}${P.modelo?`<button type="button" class="p${S.tqSemModelo?' off':''}" data-act="tqModTog" title="Clique para ${S.tqSemModelo?'usar':'não usar'} as etapas do modelo">${ic('etapas')} ${modelosTar()[P.modelo].etapas.length} etapas de ${esc(modelosTar()[P.modelo].nome)}</button>`:''}`;
 }
 function tqCriar(txt){
   const P=tqParse(txt);if(!P.titulo)return null;
   const t={id:uid('t'),titulo:P.titulo,data:P.data||S.tqData||todayISO,recorrencia:'nenhuma'};
   if(P.cli)t.cliente_id=P.cli.id;
-  if(P.modelo&&!S.tqSemModelo)t.etapas=MODELOS_TAR[P.modelo].etapas.map(x=>({t:x,ok:false}));
+  if(P.modelo&&!S.tqSemModelo&&modelosTar()[P.modelo])t.etapas=modelosTar()[P.modelo].etapas.map(x=>({t:x,ok:false}));
   let aviso='';if(soUteis()){t.util=true;const d=diaUtil(t.data);if(d!==t.data){t.data=d;aviso=` Ficou para ${dBR(d)}: a equipe trabalha só em dias úteis.`}}
   if(!S.tar.lista)S.tar.lista={itens:[]};S.tar.lista.itens.push(t);S._acao=`Nova tarefa: ${t.titulo}`;saveTar();
   S.tqData=null;S.tqSemModelo=false;render();toast(aviso?`Tarefa criada para ${dBR(t.data)}: a equipe trabalha só em dias úteis.`:`Tarefa criada para ${t.data===todayISO?'hoje':dBR(t.data)}.`);
@@ -8293,7 +8300,7 @@ function tqLista(){
     return `<div class="tq-g" data-g="${k}"><div class="tq-gh${k==='atr'?' late':''}">${n} <small>${l.length}</small></div><ul class="list tq-ul">${l.map(itemTarefa).join('')}</ul>${d?add(d,'Adicionar tarefa'):''}</div>`}).join('');
   const sel=S.tqSelOn,nSel=[...S.tqSel].filter(id=>ab.some(t=>t.id===id)).length;
   const tog=`<span class="kb-tog" role="group" aria-label="Forma de ver as tarefas"><button type="button" data-tview="lista" class="on">Lista</button><button type="button" data-tview="quadro">Quadro</button></span>`;
-  return `<div class="panel tk-sec${sel?' tq-selon':''}" id="h-lista"><div class="tq-head"><h3>${soConc?'Tarefas concluídas':'Tarefas em aberto'} <small>${soConc?'':tqFAtivo()?`${ab.length} de ${tot}`:ab.length}</small></h3><span class="tq-hacts">${PODE_TAR&&ab.length?`<button type="button" class="btn small" data-act="tqSelTog" aria-pressed="${sel}">${sel?'Cancelar seleção':'Selecionar'}</button>`:''}${tog}</span></div>
+  return `<div class="panel tk-sec${sel?' tq-selon':''}" id="h-lista"><div class="tq-head"><h3>${soConc?'Tarefas concluídas':'Tarefas em aberto'} <small>${soConc?'':tqFAtivo()?`${ab.length} de ${tot}`:ab.length}</small></h3><span class="tq-hacts">${PODE_TAR?`<button type="button" class="btn small" data-act="tqModelos">${ic('etapas')}Modelos</button>`:''}${PODE_TAR&&ab.length?`<button type="button" class="btn small" data-act="tqSelTog" aria-pressed="${sel}">${sel?'Cancelar seleção':'Selecionar'}</button>`:''}${tog}</span></div>
     ${PODE_TAR&&!sel?`<form class="tq-quick" data-tqform autocomplete="off"><span class="tq-plus" aria-hidden="true">+</span><input name="q" type="text" aria-label="Adicionar tarefa" placeholder="${S.tqData&&S.tqData!==todayISO?`Nova tarefa para ${S.tqData===am?'amanhã':dBR(S.tqData)}`:'Adicionar tarefa: “Enviar DAS Metal tech amanhã”'}"><button class="btn primary small" type="submit">Adicionar</button></form><div class="tq-prev" aria-live="polite">${tqPrevHtml(null)}</div>`:''}
     ${tqFiltroBar()}
     ${soConc?(()=>{const lim=addDays(todayISO,-7),all=tarefas().filter(t=>t.feito_em&&tqPassa(t)).sort((a,b)=>String(b.feito_em).localeCompare(String(a.feito_em)));const l=S.concTodas?all:all.filter(t=>t.feito_em>=lim);return `<p class="hint" style="margin:0 0 6px">${S.concTodas?`Todas as concluídas: ${all.length}.`:`Concluídas nos últimos 7 dias: ${l.length}.`} <button class="linkbtn" data-act="concTodas" style="color:var(--primary)">${S.concTodas?'Ver só os últimos 7 dias':`Ver todas (${all.length})`}</button></p>`+(l.length?`<ul class="list tq-ul">${l.map(itemTarefa).join('')}</ul>`:'<p class="hint">Nenhuma tarefa concluída com esses filtros.</p>')})()
@@ -8363,9 +8370,10 @@ RENDER_DEPOIS.push(()=>{if(S.tqSelOn&&!(S.tab==='hoje'&&S.hAba==='tar')){S.tqSel
   const grava=()=>{const v=vivo();if(!v||!PODE_TAR)return;if(E.length)v.etapas=E.map(x=>({...x}));else delete v.etapas;S._acao=`Etapas: ${v.titulo}`;saveTar();render()};
   const desenha=()=>{const ok=E.filter(x=>x.ok).length;
     box.innerHTML=`<div class="tq-et-h"><b>${ic('etapas')} Etapas</b>${E.length?`<span class="muted">${ok} de ${E.length}</span><span class="prog" style="width:80px"><span style="width:${ok/E.length*100}%;background:var(--rec)"></span></span>`:'<span class="muted">nenhuma</span>'}
-      ${PODE_TAR?`<select data-tqmod aria-label="Usar etapas de um modelo"><option value="">Usar modelo…</option>${Object.entries(MODELOS_TAR).map(([k,m])=>`<option value="${k}">${esc(m.nome)}</option>`).join('')}</select>`:''}</div>
+      ${PODE_TAR?`<select data-tqmod aria-label="Usar etapas de um modelo"><option value="">Usar modelo…</option>${Object.entries(modelosTar()).map(([k,m])=>`<option value="${esc(k)}">${esc(m.nome)}${m.proprio?'':' (pronto)'}</option>`).join('')}</select>`:''}</div>
       ${E.length?`<ul>${E.map((x,i)=>`<li class="${x.ok?'ok':''}"><label><input type="checkbox" data-tqe="${i}"${x.ok?' checked':''}${PODE_TAR?'':' disabled'}><span>${esc(x.t)}</span></label>${PODE_TAR?`<button type="button" class="icon" data-tqedel="${i}" aria-label="Remover a etapa ${esc(x.t)}">×</button>`:''}</li>`).join('')}</ul>`:''}
       ${PODE_TAR?`<div class="tq-et-add"><input type="text" data-tqenew placeholder="Nova etapa" aria-label="Nova etapa"><button type="button" class="btn small" data-tqeadd>Adicionar etapa</button></div>`:''}
+      ${PODE_TAR&&E.length?`<div class="tq-et-add"><input type="text" data-tqmnome placeholder="Nome do novo modelo" aria-label="Nome do novo modelo"><button type="button" class="btn small" data-tqmsalva>Salvar etapas como modelo</button></div>`:''}
       ${t0&&E.length?'<p class="hint" style="margin:6px 0 0">Marcar uma etapa grava na hora.</p>':''}`;
     const ni=box.querySelector('[data-tqenew]');if(ni)ni.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();box.querySelector('[data-tqeadd]').click()}}};
   desenha();
@@ -8373,7 +8381,7 @@ RENDER_DEPOIS.push(()=>{if(S.tqSelOn&&!(S.tab==='hoje'&&S.hAba==='tar')){S.tqSel
   const stSel=()=>dlg.querySelector('[data-k="_st"]');
   dlg.oninput=dlg.onchange=e=>{const tg=e.target;
     if(tg.dataset.tqe!=null){if(e.type!=='change')return;E[+tg.dataset.tqe].ok=tg.checked;if(t0)grava();desenha();return}
-    if(tg.matches('[data-tqmod]')){if(e.type!=='change')return;const m=MODELOS_TAR[tg.value];if(m){const tem=new Set(E.map(x=>norm(x.t)));m.etapas.forEach(x=>{if(!tem.has(norm(x)))E.push({t:x,ok:false})});if(t0)grava();desenha()}return}
+    if(tg.matches('[data-tqmod]')){if(e.type!=='change')return;const m=modelosTar()[tg.value];if(m){const tem=new Set(E.map(x=>norm(x.t)));m.etapas.forEach(x=>{if(!tem.has(norm(x)))E.push({t:x,ok:false})});if(t0)grava();desenha()}return}
     if(tg.matches('[data-tqenew]'))return;
     if(tg.dataset.tqk==='ag'){const s=stSel();if(tg.value.trim()&&s&&s.value!=='aguardando'&&s.value!=='concluida'){s.value='aguardando';oi&&oi({target:s,type:'change'})}return}
     oi&&oi(e);
@@ -8381,6 +8389,9 @@ RENDER_DEPOIS.push(()=>{if(S.tqSelOn&&!(S.tab==='hoje'&&S.hAba==='tar')){S.tqSel
   };
   dlg.onclick=e=>{
     if(e.target.closest('[data-tqedel]')){E.splice(+e.target.closest('[data-tqedel]').dataset.tqedel,1);if(t0)grava();desenha();return}
+    if(e.target.closest('[data-tqmsalva]')){const i=box.querySelector('[data-tqmnome]'),nome=String(i&&i.value||'').trim();if(!nome){i&&i.focus();toast('Dê um nome ao modelo');return}
+      const C={...(cfg().tarModelos||{})};if(Object.values(C).some(m=>norm(m.nome)===norm(nome))){toast('Já existe um modelo com esse nome');return}
+      C[uid('m')]={nome,palavras:[],etapas:E.map(x=>x.t)};S._acao=`Novo modelo de tarefa: ${nome}`;setCfg({tarModelos:C});i.value='';toast(`Modelo "${nome}" criado com ${E.length} etapas. Para usar palavras que o puxam sozinho, edite em Modelos.`);return}
     if(e.target.closest('[data-tqeadd]')){const i=box.querySelector('[data-tqenew]');const v=String(i&&i.value||'').trim();if(!v){i&&i.focus();return}E.push({t:v,ok:false});if(t0)grava();desenha();box.querySelector('[data-tqenew]')?.focus();return}
     if(e.target.closest('[data-tqlemb]'))return;
     if(e.target.closest('[data-save]')){
@@ -8519,6 +8530,34 @@ function tqBlocoCobrar(){if(!PODE_TAR&&!UNIF)return '';
 HOJE_POS.push(h=>{try{if((S.hAba||'agora')!=='agora')return h;const L=tarefas().filter(tqCobrarHoje);if(!L.length)return h;const b=tqBlocoCobrar();
   const h2=h.replace(/(<div class="panel tk-sec h-foco" id="h-foco"><h3>Foco de hoje <small>)(\d+)(<\/small><\/h3>)/,(m,a,c,z)=>a+(+c+L.length)+z+b);
   if(h2!==h)return h2.replace('<div class="h-ok">','<div class="h-ok" hidden>');return h}catch(e){console.error(e);return h}});
+
+/* MODELOS DE TAREFA: criar, editar e apagar os próprios; os prontos ficam só para consulta */
+function openModelosTar(editId){
+  const C=()=>cfg().tarModelos||{};let ed=editId===undefined?null:editId;
+  const draw=()=>{const M=modelosTar(),m=ed&&ed!=='novo'?C()[ed]:null;
+    dlg.innerHTML=`<div class="dhead"><div><h3>Modelos de tarefa</h3><div class="muted" style="font-size:13px">Etapas prontas para tarefas que se repetem no escritório</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+    <div class="dbody">${ed?`<div class="fgrid">
+        <label style="grid-column:1/-1">Nome do modelo<input type="text" data-mk="nome" maxlength="60" value="${esc(m?m.nome:'')}" placeholder="Ex.: Migração MEI para ME"></label>
+        <label style="grid-column:1/-1">Palavras que puxam o modelo sozinho (opcional, separadas por vírgula)<input type="text" data-mk="palavras" maxlength="200" value="${esc(m?(m.palavras||[]).join(', '):'')}" placeholder="Ex.: migracao, desenquadramento"></label>
+        <label style="grid-column:1/-1">Etapas (uma por linha)<textarea data-mk="etapas" rows="9" placeholder="Pedir documentos ao cliente&#10;Conferir faturamento&#10;...">${esc(m?m.etapas.join('\n'):'')}</textarea></label></div>
+        <p class="hint">Ao criar uma tarefa pelo campo rápido, se o título tiver uma dessas palavras, as etapas entram sozinhas. Também dá para escolher o modelo em "Usar modelo…" dentro da tarefa.</p>`
+      :`<ul class="list">${Object.entries(M).map(([k,x])=>`<li><span class="grow"><span class="t">${esc(x.nome)}${x.proprio?'':' <span class="muted" style="font-weight:400">(pronto)</span>'}</span><span class="m" style="display:block">${x.etapas.length} etapas${x.proprio&&x.palavras&&x.palavras.length?' · puxa com: '+esc(x.palavras.join(', ')):''}</span></span>${x.proprio?`<button class="btn small" data-medit="${esc(k)}">Editar</button><button class="icon" data-mdel="${esc(k)}" aria-label="Apagar o modelo ${esc(x.nome)}">${ic('trash')}</button>`:`<button class="btn small" data-mcopia="${esc(k)}" title="Criar um modelo seu a partir deste">Copiar</button>`}</li>`).join('')}</ul>`}</div>
+    <div class="dfoot">${ed?`<span><button class="btn" data-mvolta>Voltar</button></span><span><button class="btn primary" data-msalva>Salvar modelo</button></span>`:`<span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Fechar</button><button class="btn primary" data-mnovo>${ic('plus')}Novo modelo</button></span>`}</div>`};
+  draw();dlg.oninput=dlg.onchange=null;
+  dlg.onclick=e=>{const g=s=>e.target.closest(s);
+    if(e.target===dlg||g('[data-close]')){dlg.close();return}
+    if(g('[data-mnovo]')){ed='novo';draw();dlg.querySelector('[data-mk="nome"]')?.focus();return}
+    if(g('[data-mvolta]')){ed=null;draw();return}
+    if(g('[data-medit]')){ed=g('[data-medit]').dataset.medit;draw();return}
+    if(g('[data-mcopia]')){const b=MODELOS_TAR[g('[data-mcopia]').dataset.mcopia];if(!b)return;ed='novo';draw();dlg.querySelector('[data-mk="nome"]').value=b.nome+' (meu)';dlg.querySelector('[data-mk="etapas"]').value=b.etapas.join('\n');return}
+    if(g('[data-mdel]')){const k=g('[data-mdel]').dataset.mdel,m=C()[k];if(!m||!confirm(`Apagar o modelo "${m.nome}"?\n\nAs tarefas que já usaram este modelo continuam com as etapas delas.`))return;const N={...C()};delete N[k];S._acao=`Modelo de tarefa apagado: ${m.nome}`;setCfg({tarModelos:N});toast('Modelo apagado');draw();return}
+    if(g('[data-msalva]')){const v=k=>String(dlg.querySelector(`[data-mk="${k}"]`).value||'');const nome=v('nome').trim(),etapas=v('etapas').split('\n').map(x=>x.trim()).filter(Boolean).slice(0,40),palavras=[...new Set(v('palavras').split(',').map(x=>x.trim()).filter(Boolean))].slice(0,10);
+      if(!nome){toast('Dê um nome ao modelo');return}if(!etapas.length){toast('Escreva pelo menos uma etapa');return}
+      if(Object.entries(modelosTar()).some(([k,m])=>k!==ed&&norm(m.nome)===norm(nome))){toast('Já existe um modelo com esse nome');return}
+      const N={...C()},id=ed==='novo'?uid('m'):ed;N[id]={nome:nome.slice(0,60),palavras,etapas:etapas.map(x=>x.slice(0,120))};S._acao=`${ed==='novo'?'Novo modelo':'Modelo editado'}: ${nome}`;setCfg({tarModelos:N});toast(`Modelo "${nome}" salvo com ${etapas.length} etapas`);ed=null;draw();return}
+  };
+  if(!dlg.open)dlg.showModal()}
+document.addEventListener('click',e=>{if(!e.target.closest('[data-act="tqModelos"]'))return;e.preventDefault();e.stopPropagation();if(!PODE_TAR)return;openModelosTar()},true);
 
 /* painel lateral: prioridade, responsável, categoria e data de cobrar o cliente */
 {const _ot=openTarefa;openTarefa=function(id,pre){
