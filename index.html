@@ -8950,6 +8950,18 @@ dlg.addEventListener('cancel',e=>{if(dlg._sujo){e.preventDefault();if(confirm('F
   /* qualquer item do menu que troca de tela fecha a gaveta */
   sb.addEventListener('click',e=>{if(MQ.matches&&e.target.closest('.nav[data-tab],[data-sbm]'))setTimeout(fecha,0)});
 })();
+
+/* ================= CELULAR 2: barra superior (só até 768px) ================= */
+(()=>{const st=document.createElement('style');st.textContent=`@media (max-width:768px){
+  .maincol>.hdr{position:sticky;top:0;z-index:30;height:auto;min-height:56px;padding:env(safe-area-inset-top,0px) 8px 0 4px;gap:4px}
+  .maincol>.hdr>div:first-child{flex:1 1 auto;min-width:0;gap:2px!important}
+  .maincol>.hdr>div:last-child{flex:none;gap:4px!important}
+  .hdr .crumb{min-width:0;overflow:hidden}
+  .hdr #crumbT{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px;max-width:100%}
+  .hdr .qbusca{width:44px!important;height:44px}
+  .hdr .qnovo>.btn{min-width:44px;height:44px;padding:0 10px}
+  .hdr .avatar{width:36px;height:36px}
+  .hdr #selo{margin-right:0!important}}`;document.head.appendChild(st)})();
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
