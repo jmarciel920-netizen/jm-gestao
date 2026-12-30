@@ -8926,6 +8926,30 @@ dlg.addEventListener('input',e=>{if(e.isTrusted)dlg._sujo=true},true);
 dlg.addEventListener('change',e=>{if(e.isTrusted)dlg._sujo=true},true);
 dlg.showModal=function(){this._sujo=false;return HTMLDialogElement.prototype.showModal.call(this)};
 dlg.addEventListener('cancel',e=>{if(dlg._sujo){e.preventDefault();if(confirm('Fechar sem salvar? O que foi preenchido nesta janela será perdido.'))dlg.close()}});
+
+/* ================= CELULAR 1: menu em gaveta (só até 768px; no computador nada muda) ================= */
+(()=>{const MQ=matchMedia('(max-width:768px)'),app=document.querySelector('.app'),sb=document.querySelector('.sb'),mb=document.getElementById('menuBtn');if(!app||!sb||!mb)return;
+  const st=document.createElement('style');st.textContent=`@media (max-width:768px){
+  .sb{width:min(86vw,300px);height:100vh;height:100dvh;z-index:40}
+  .app.open .sb{box-shadow:0 0 40px rgba(0,0,0,.25)}
+  .sb nav{flex:1 1 auto;min-height:0;overscroll-behavior:contain;padding-bottom:12px}
+  .sb .nav{min-height:44px}
+  .sb-foot{padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  .app.open .scrim{background:rgba(15,23,42,.55);z-index:35;touch-action:none}
+  html.jm-gaveta,html.jm-gaveta body{overflow:hidden;overscroll-behavior:none}
+  .menu-btn{width:44px;height:44px}}`;document.head.appendChild(st);
+  const fecha=()=>app.classList.remove('open');
+  const sync=()=>{const ab=app.classList.contains('open')&&MQ.matches;document.documentElement.classList.toggle('jm-gaveta',ab);mb.setAttribute('aria-expanded',ab?'true':'false');mb.setAttribute('aria-label',ab?'Fechar menu':'Abrir menu')};
+  new MutationObserver(sync).observe(app,{attributes:true,attributeFilter:['class']});sync();
+  MQ.addEventListener?MQ.addEventListener('change',()=>{if(!MQ.matches)fecha();sync()}):0;
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&app.classList.contains('open')&&MQ.matches)fecha()});
+  /* arrastar para a esquerda fecha */
+  let x0=null,y0=0;
+  sb.addEventListener('touchstart',e=>{if(!MQ.matches)return;const t=e.touches[0];x0=t.clientX;y0=t.clientY},{passive:true});
+  sb.addEventListener('touchend',e=>{if(x0==null)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=Math.abs(t.clientY-y0);x0=null;if(dx<-60&&dy<50)fecha()},{passive:true});
+  /* qualquer item do menu que troca de tela fecha a gaveta */
+  sb.addEventListener('click',e=>{if(MQ.matches&&e.target.closest('.nav[data-tab],[data-sbm]'))setTimeout(fecha,0)});
+})();
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
