@@ -8976,6 +8976,10 @@ dlg.addEventListener('cancel',e=>{if(dlg._sujo){e.preventDefault();if(confirm('F
   .list li:has(>.tk-ic){flex-wrap:wrap}
   .list li:has(>.tk-ic)>.grow{flex:1 1 calc(100% - 50px)}
   .list li:has(>.tk-ic)>.btn{margin-left:auto}}`;document.head.appendChild(st)})();
+
+/* ================= CELULAR: campos com letra de 16px para o iPhone não dar zoom ao tocar (só até 768px) ================= */
+(()=>{const st=document.createElement('style');st.textContent=`@media (max-width:768px){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}}`;document.head.appendChild(st)})();
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
