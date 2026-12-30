@@ -8962,6 +8962,20 @@ dlg.addEventListener('cancel',e=>{if(dlg._sujo){e.preventDefault();if(confirm('F
   .hdr .qnovo>.btn{min-width:44px;height:44px;padding:0 10px}
   .hdr .avatar{width:36px;height:36px}
   .hdr #selo{margin-right:0!important}}`;document.head.appendChild(st)})();
+
+/* ================= CELULAR 3: listas empilhadas (só até 768px) — nome inteiro, dados embaixo, valor e botões numa linha ================= */
+(()=>{const st=document.createElement('style');st.textContent=`@media (max-width:768px){
+  .list li:has(>.grow:first-child){flex-wrap:wrap;row-gap:6px}
+  .list li>.grow:first-child{flex:1 1 100%}
+  .list li>.grow:first-child ~ .v{margin-right:auto}
+  .list li>.grow:first-child ~ .icon,.list li>.grow:first-child ~ a.icon{min-width:40px;min-height:40px;display:inline-grid;place-items:center}
+  .list .t{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+  .list li.tq-row{flex-wrap:wrap;row-gap:2px}
+  .list li.tq-row>.tq-main{flex:1 1 calc(100% - 50px);min-width:0}
+  .list li.tq-row>.tq-side{flex:1 1 100%;justify-content:flex-end;padding-left:42px}
+  .list li:has(>.tk-ic){flex-wrap:wrap}
+  .list li:has(>.tk-ic)>.grow{flex:1 1 calc(100% - 50px)}
+  .list li:has(>.tk-ic)>.btn{margin-left:auto}}`;document.head.appendChild(st)})();
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
