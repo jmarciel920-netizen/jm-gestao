@@ -8980,6 +8980,70 @@ dlg.addEventListener('cancel',e=>{if(dlg._sujo){e.preventDefault();if(confirm('F
 /* ================= CELULAR: campos com letra de 16px para o iPhone não dar zoom ao tocar (só até 768px) ================= */
 (()=>{const st=document.createElement('style');st.textContent=`@media (max-width:768px){
   input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}}`;document.head.appendChild(st)})();
+
+/* ================= CONCLUIR EM LOTE (dez/2026): obrigações sem recibo marcadas juntas pedem a data da conclusão
+   e o tempo gasto (total dividido entre elas, ou o mesmo tempo para cada). As que exigem recibo seguem a janela de recibo. ================= */
+(()=>{
+  const paresDe=b=>{const a=b.dataset.act;
+    if(a==='obgGrupo')return b.dataset.keys.split('¦').map(x=>x.split('§'));
+    const [y,mo]=(S.oym||curYM).split('-').map(Number);let os=obrigacoesDoMes(y,mo-1);if(S.oTpl)os=os.filter(o=>o.t.id===S.oTpl);if(S.oSt)os=os.filter(o=>obgStatus(o)===S.oSt);
+    if(S.oBusca){const q=norm(S.oBusca);os=os.filter(o=>norm(o.c.nome).includes(q))}
+    return os.filter(o=>obgStatus(o)!=='feito'&&obgStatus(o)!=='excluida').map(o=>[o.venc.slice(0,4),o.key])};
+  const reparte=(tot,n)=>{const b=Math.floor(tot/n),r=tot-b*n;return Array.from({length:n},(_,i)=>b+(i<r?1:0))};
+  function openLote(pares){
+    const n=pares.length,comTempo=!(EQUIPE&&!PODE_TAR),hoje=todayISO;
+    const jaTem=pares.reduce((t,[y,k])=>t+((cronoTotal('o',y,k)||{}).m||0),0);
+    const nomes=pares.map(([y,k])=>{const o=oDaChave(k);return o?`${o.t.nome} · ${o.c.nome}`:k});
+    dlg.innerHTML=`<div class="dhead"><div><h3>Concluir ${n} obrigaç${n===1?'ão':'ões'}</h3><div class="muted" style="font-size:13px">${n===1?esc(nomes[0]):'Sem recibo: só a data e o tempo gasto'}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+    <div class="dbody">
+      <div class="fgrid"><label>Concluída em<input type="date" id="olDia" value="${diaFeito()}" max="${hoje}" required></label>
+      ${comTempo?`<label>Tempo gasto (minutos)<input type="number" id="olMin" min="0" step="5" inputmode="numeric" placeholder="Ex.: 60"></label>`:''}</div>
+      ${comTempo&&n>1?`<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:14px">
+        <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="olModo" value="total" checked> Tempo total, dividido entre as ${n}</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="olModo" value="cada"> Esse tempo em cada uma</label></div>`:''}
+      ${comTempo?'<p class="hint" id="olRes" style="margin-top:8px">Deixe o tempo em branco se não quiser registrar.</p>':''}
+      ${comTempo&&jaTem?`<p class="hint" style="margin-top:4px">Já há <b>${fmtMin(jaTem)}</b> registrados pelo cronômetro${n>1?' nessas obrigações':''}. O que você informar aqui é somado.</p>`:''}
+      <details style="margin-top:10px"><summary class="muted" style="cursor:pointer;font-size:13px">Ver as ${n}</summary><ul style="margin:6px 0 0 18px;font-size:13px">${nomes.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>
+    </div>
+    <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-olok>Concluir ${n}</button></span></div>`;
+    const res=()=>{const r=dlg.querySelector('#olRes');if(!r)return;const m=parseInt(dlg.querySelector('#olMin').value,10)||0,modo=(dlg.querySelector('[name=olModo]:checked')||{}).value||'total';
+      if(!m){r.textContent='Deixe o tempo em branco se não quiser registrar.';return}
+      const L=modo==='cada'?Array(n).fill(m):reparte(m,n);const tot=L.reduce((a,b)=>a+b,0);
+      r.innerHTML=n===1?`Registra <b>${fmtMin(m)}</b>.`:modo==='cada'?`Registra <b>${fmtMin(m)}</b> em cada, <b>${fmtMin(tot)}</b> no total.`:`Registra <b>${fmtMin(tot)}</b> no total, cerca de <b>${fmtMin(Math.round(tot/n))}</b> por obrigação.`};
+    dlg.oninput=res;dlg.onchange=res;
+    dlg.onclick=e=>{
+      if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
+      if(!e.target.closest('[data-olok]'))return;
+      const dia=dlg.querySelector('#olDia').value;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(dia)||dia>hoje){toast('Informe uma data de conclusão até hoje.');return}
+      const mEl=dlg.querySelector('#olMin'),mv=mEl?mEl.value.trim():'';const m=mv===''?0:parseInt(mv,10);
+      if(mv!==''&&!(m>=0&&m<=24*60*n)){toast('Tempo inválido.');return}
+      const modo=(dlg.querySelector('[name=olModo]:checked')||{}).value||'total';
+      const L=m?(modo==='cada'?Array(n).fill(m):reparte(m,n)):Array(n).fill(0);
+      const ys=new Set(),eu=cronoEu(),fim=new Date(`${dia}T${dia===hoje?new Date().toTimeString().slice(0,5):'18:00'}:00`).getTime();
+      pares.forEach(([y,k],i)=>{marcaObg(y,k,true);const d=obgDoc(y);d.feitos[k].em=dia;
+        if(L[i]>0){d.tempo=d.tempo||{};(d.tempo[k]=d.tempo[k]||[]).push({ini:new Date(fim-L[i]*60000).toISOString(),fim:new Date(fim).toISOString(),por:eu,manual:true,lote:true})}
+        ys.add(y)});
+      const tot=L.reduce((a,b)=>a+b,0);
+      S._acao=`${n} obrigação(ões) concluída(s) em ${dBR(dia)}${tot?`, ${fmtMin(tot)} registrados`:''}`;
+      ys.forEach(y=>salvar('obrigacoes',y));dlg.close();render();
+      toast(`${n} concluída${n===1?'':'s'} em ${dBR(dia)}${tot?`, ${fmtMin(tot)} registrados`:''}.`)};
+    if(!dlg.open)dlg.showModal();setTimeout(()=>{const f=dlg.querySelector('#olMin');f&&f.focus()},50);
+  }
+  /* uma rotina por vez: clique de verdade no "Pendente" de uma obrigação sem recibo abre a mesma janela
+     (cliques do próprio sistema, como ao parar o cronômetro, seguem concluindo direto) */
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('[data-act="obgTog"]');if(!b||b.disabled||!e.isTrusted)return;
+    const y=b.dataset.y,k=b.dataset.k;if(!y||!k||feito(+y,k)||excluida(+y,k)||exigeRecibo(k))return;
+    e.preventDefault();e.stopImmediatePropagation();openLote([[y,k]]);
+  },true);
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('[data-act="obgGrupo"],[data-act="obgTodos"]');if(!b||b.disabled)return;
+    const pares=paresDe(b);const {c,s}=separaRecibo(pares);
+    if(c.length||!s.length)return; /* tem obrigação com recibo: a janela de recibo cuida */
+    e.preventDefault();e.stopImmediatePropagation();openLote(s);
+  },true);
+})();
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
