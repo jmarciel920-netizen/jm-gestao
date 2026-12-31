@@ -620,7 +620,7 @@ function isEditing(){const a=document.activeElement;return a&&a.classList&&(a.cl
 /* ================= data: movimentações ================= */
 /* receitas marcadas como "não será recebida" (m.perdida) saem de todos os totais, previsões e cobranças; allMovsT() inclui elas */
 const allMovsT=()=>{const out=[];for(const k in S.mov)for(const m of S.mov[k].itens||[])out.push(m);return out};
-const allMovs=()=>allMovsT().filter(m=>!m.perdida);
+const allMovs=()=>allMovsT().filter(m=>!m.perdida&&!m.parcelada);
 const MOT_PERDA={atraso:'Atraso / inadimplência',saiu:'Cliente saiu do escritório',acordo:'Acordo ou desconto dado',outro:'Outro motivo'};
 const clientes=()=>S.cad.clientes?.itens||[];
 let _cm=null,_cmv=-1;
@@ -865,7 +865,7 @@ function vMov(){
     <td class="gr" data-l="Grupo">${esc(m.grupo)}${m.subgrupo?` / ${esc(m.subgrupo)}`:''}</td>
     <td class="${m.tipo==='Receita'?'vr':'vd'}" data-l="Valor">${m.tipo==='Despesa'?'−':''}${brl2(m.valor)}</td>
     <td data-l="Situação">${stBtn(m)}</td>
-    <td class="acts"><button class="icon" data-act="editMov" data-id="${esc(m.id)}" aria-label="Editar" title="Editar">${ic('edit')}</button><details class="rowmenu"><summary class="icon" aria-label="Mais ações de ${esc(m.descricao)}" title="Mais ações">⋯</summary><div class="mmenu" role="menu">${m.perdida?`<button type="button" data-act="voltaCobrar" data-id="${esc(m.id)}">${ic('dollar')}Voltar a cobrar</button>`:m.status!=='Pago'?`<button type="button" data-act="parcMov" data-id="${esc(m.id)}">${ic('dollar')}${m.tipo==='Receita'?'Recebimento':'Pagamento'} parcial</button>${m.tipo==='Receita'?`<button type="button" data-act="naoRecebe" data-id="${esc(m.id)}">${ic('alert')}Não será recebida</button>`:''}`:''}<button type="button" data-act="copyMov" data-id="${esc(m.id)}">${ic('copy')}Copiar e alterar</button><button type="button" class="del" data-act="delMov" data-id="${esc(m.id)}">${ic('trash')}Excluir</button></div></details></td></tr>`}).join('')}
+    <td class="acts"><button class="icon" data-act="editMov" data-id="${esc(m.id)}" aria-label="Editar" title="Editar">${ic('edit')}</button><details class="rowmenu"><summary class="icon" aria-label="Mais ações de ${esc(m.descricao)}" title="Mais ações">⋯</summary><div class="mmenu" role="menu">${m.perdida?`<button type="button" data-act="voltaCobrar" data-id="${esc(m.id)}">${ic('dollar')}Voltar a cobrar</button>`:m.status!=='Pago'?`<button type="button" data-act="parcMov" data-id="${esc(m.id)}">${ic('dollar')}${m.tipo==='Receita'?'Recebimento':'Pagamento'} parcial</button>${m.tipo==='Receita'?`<button type="button" data-act="naoRecebe" data-id="${esc(m.id)}">${ic('alert')}Não será recebida</button>${!m.parcelaDe?`<button type="button" data-act="parcelarMov" data-id="${esc(m.id)}">${ic('obrig')}Parcelar</button>`:''}`:''}`:''}${m.parcelaDe?`<button type="button" data-act="desfazParc" data-id="${esc(m.id)}">${ic('undo')}Desfazer parcelamento</button>`:''}<button type="button" data-act="copyMov" data-id="${esc(m.id)}">${ic('copy')}Copiar e alterar</button><button type="button" class="del" data-act="delMov" data-id="${esc(m.id)}">${ic('trash')}Excluir</button></div></details></td></tr>`}).join('')}
   </tbody></table></div>`:`<div class="empty"><h2 style="margin:0">Nenhuma movimentação ${S.mStatus==='vencidos'?'vencida':'neste mês'}</h2><p>${allMovs().length?'Ajuste os filtros ou lance uma nova movimentação.':'Importe as exportações do Minhas Finanças para trazer seu histórico.'}</p></div>`}`;
 }
 function vImports(){
@@ -2663,7 +2663,7 @@ const is13=d=>/13\s*[°º]?$/.test(String(d||''));
 function diaHist(c){let best=null;for(const m of allMovs())if(m.tipo==='Receita'&&isHon(m.grupo)&&!is13(m.descricao)&&clienteDe(m)===c.id&&(!best||m.data>best.data))best=m;return best?+best.data.slice(8,10):null}
 /* já existe honorário (ou adicional) deste cliente no mês? O adicional também conta se foi lançado sem "13" na descrição
    (dois honorários no mês de dezembro = mensal + adicional), para Gerar honorários nunca repetir. */
-function jaCobrado(cid,ym,treze){const L=allMovsT().filter(m=>m.tipo==='Receita'&&String(m.data||'').startsWith(ym)&&clienteDe(m)===cid&&isHon(m.grupo));
+function jaCobrado(cid,ym,treze){const L=allMovsT().filter(m=>m.tipo==='Receita'&&!m.parcelaDe&&String(m.data||'').startsWith(ym)&&clienteDe(m)===cid&&isHon(m.grupo));
   if(treze)return L.some(m=>is13m(m))||(ym.slice(5,7)==='12'&&L.filter(m=>!is13m(m)).length>=2);
   return L.some(m=>!is13m(m))}
 function gerarHonDialog(){
@@ -9044,6 +9044,55 @@ dlg.addEventListener('cancel',e=>{if(dlg._sujo){e.preventDefault();if(confirm('F
     e.preventDefault();e.stopImmediatePropagation();openLote(s);
   },true);
 })();
+
+/* ================= PARCELAR RECEITA PENDENTE (dez/2026) =================
+   O lançamento original fica guardado com m.parcelada (sai dos totais, previsões e cobranças, como o "não será recebida",
+   mas continua em allMovsT(), então o sistema sabe que aquele honorário/13° já foi cobrado e não gera de novo).
+   As parcelas nascem como receitas pendentes normais, com m.parcelaDe = id do original. Desfazer volta tudo como era. */
+function openParcelar(id){
+  const m=findMov(id);if(!m||m.tipo!=='Receita'||m.status==='Pago'||m.perdida||m.parcelada||m.parcelaDe)return;
+  const c=cliById(clienteDe(m)),tot=r2(+m.valor||0);
+  const dv=c&&+c.dia_vencimento?Math.min(28,+c.dia_vencimento):+m.data.slice(8,10);
+  const prox=(()=>{const d=new Date(todayISO+'T12:00');d.setMonth(d.getMonth()+1,1);return isoD(d).slice(0,8)+String(Math.min(dv,28)).padStart(2,'0')})();
+  const P={n:4,venc:prox};
+  const resumo=()=>{const n=P.n,p=r2(tot/n),ult=r2(tot-p*(n-1));return `${n} parcelas de ${brl2(p)}${ult!==p?` (a última de ${brl2(ult)})`:''}, a 1ª em ${dBR(P.venc)} e as outras no mesmo dia dos meses seguintes. Total ${brl2(tot)}.`};
+  dlg.innerHTML=`<div class="dhead"><div><h3>Parcelar receita</h3><div class="muted" style="font-size:13px">${esc(m.descricao)}${c?', '+esc(c.nome):''}, ${brl2(tot)}, vencimento ${dBR(m.data)}</div></div><button class="x" data-close aria-label="Fechar">×</button></div>
+  <div class="dbody"><div class="fgrid">
+    <label>Número de parcelas<input type="number" min="2" max="24" data-q="n" value="${P.n}" inputmode="numeric"></label>
+    <label>Vencimento da 1ª parcela<input type="date" data-q="venc" value="${P.venc}"></label></div>
+    <p class="hint" data-qres style="margin-top:12px">${resumo()}</p>
+    <p class="hint" style="margin-top:6px">O lançamento original fica guardado no histórico do cliente, mas sai dos pendentes e das cobranças; no lugar dele entram as parcelas. Dá para desfazer pelo menu de qualquer parcela enquanto nenhuma tiver sido recebida.</p></div>
+  <div class="dfoot"><span></span><span style="display:flex;gap:8px"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-qok>Parcelar</button></span></div>`;
+  dlg.oninput=dlg.onchange=e=>{const k=e.target.dataset.q;if(!k)return;P[k]=k==='n'?Math.max(2,Math.min(24,parseInt(e.target.value,10)||2)):e.target.value;const r=dlg.querySelector('[data-qres]');if(r)r.textContent=resumo()};
+  dlg.onclick=e=>{
+    if(e.target===dlg||e.target.closest('[data-close]')){dlg.close();return}
+    if(!e.target.closest('[data-qok]'))return;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(P.venc)){toast('Informe o vencimento da 1ª parcela.');return}
+    const n=P.n,p=r2(tot/n),grp=uid('g'),raiz=String(m.descricao||'').replace(/\s*\(\d+\/\d+\)$/,'');
+    const base={...m};['mfk','editado','rep','data_pag','parcialDe','perdida','parcelada','mfOrig'].forEach(k=>delete base[k]);
+    base.origem='manual';base.status='Pendente';base.parcelaDe=m.id;
+    const dia=+P.venc.slice(8,10);
+    const novos=Array.from({length:n},(_,i)=>{let d=i?addMonths(P.venc,i):P.venc;const fimMes=new Date(+d.slice(0,4),+d.slice(5,7),0).getDate();d=d.slice(0,8)+String(Math.min(dia,fimMes)).padStart(2,'0');
+      return {...base,id:uid('m'),data:d,valor:i===n-1?r2(tot-p*(n-1)):p,descricao:`${raiz} (${i+1}/${n})`,rep:{tipo:'parcelada',grp,i:i+1,n}}});
+    if(m.origem==='mf'){m.mfk=m.mfk||mfKey(m);m.editado=true}
+    m.parcelada={em:todayISO,n,grp,ids:novos.map(x=>x.id),venc1:P.venc};
+    S._acao=`Receita parcelada em ${n}x: ${m.descricao} (${brl2(tot)})`;
+    putMov(m);novos.forEach(putMov);dlg.close();render();
+    toast(`${brl2(tot)} parcelado em ${n}x, a 1ª em ${dBR(P.venc)}.`)};
+  if(!dlg.open)dlg.showModal();
+}
+function desfazParcelamento(id){
+  const x=findMov(id);if(!x||!x.parcelaDe)return;const o=findMov(x.parcelaDe);
+  const ps=allMovsT().filter(m=>m.parcelaDe===x.parcelaDe);
+  if(ps.some(m=>m.status==='Pago')){toast('Uma das parcelas já foi recebida. Desfaça o recebimento antes.');return}
+  if(!confirm(`Desfazer o parcelamento?\n\nAs ${ps.length} parcelas serão apagadas e ${o?`"${o.descricao}" (${brl2(o.valor)}) volta a ficar pendente`:'o lançamento original não foi encontrado'}.`))return;
+  S._acao=`Parcelamento desfeito: ${o?o.descricao:x.descricao}`;
+  const yms=new Set();for(const ym in S.mov){const d=S.mov[ym];const n0=d.itens.length;d.itens=d.itens.filter(m=>m.parcelaDe!==x.parcelaDe);if(d.itens.length!==n0)yms.add(ym)}
+  if(o){delete o.parcelada;putMov(o)}
+  yms.forEach(ym=>salvar('movimentacoes',ym));render();toast('Parcelamento desfeito.')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act="parcelarMov"],[data-act="desfazParc"]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();
+  document.querySelectorAll('details[open]').forEach(d=>d.open=false);
+  if(b.dataset.act==='parcelarMov')openParcelar(b.dataset.id);else desfazParcelamento(b.dataset.id)},true);
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
