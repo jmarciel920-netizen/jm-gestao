@@ -6871,10 +6871,13 @@ function coReg(ano,cid,patch){const R={...coCfg(ano).reg};const o={...(R[cid]||{
   if(Object.keys(o).some(k=>k!=='ano'))R[cid]=o;else delete R[cid];S._acao='Comunicados: '+(cliById(cid)||{}).nome;coSalvar(ano,{reg:R})}
 function coLinhas(ano){
   const R=coCfg(ano).reg,dz=(ano-1)+'-12';
-  return ajLinhas(ano).map(x=>{const e=cliEm(x.c,dz);const ad=!!e.treze&&e.honorario>0;
-    const mods={reajuste:x.modo==='sim'&&Math.abs(x.novo-x.atual)>=0.005,adicional:ad,simulacao:!!x.treze};
+  return ajLinhas(ano).map(x=>{const e=cliEm(x.c,dz);const ent=ajEntrada(x.c);
+    /* entrou de outubro a dezembro do ano anterior: sem adicional nem simulação agora (o primeiro adicional é no dezembro seguinte) */
+    const novato=!!ent&&ent>=(ano-1)+'-10'&&ent<=(ano-1)+'-12';
+    const ad=!!e.treze&&e.honorario>0&&!novato;
+    const mods={reajuste:x.modo==='sim'&&Math.abs(x.novo-x.atual)>=0.005,adicional:ad,simulacao:!!x.treze&&!novato};
     const reg=R[x.c.id]||{};
-    return{...x,adVal:e.honorario,temAd:ad,mods,reg,st:{reajuste:coRegM(reg,'reajuste',mods,ano),adicional:coRegM(reg,'adicional',mods,ano),simulacao:coRegM(reg,'simulacao',mods,ano)}}});
+    return{...x,adVal:e.honorario,temAd:ad,novato,ent,mods,reg,st:{reajuste:coRegM(reg,'reajuste',mods,ano),adicional:coRegM(reg,'adicional',mods,ano),simulacao:coRegM(reg,'simulacao',mods,ano)}}});
 }
 /* Envio e resposta por modelo (dez/2026): reg[cid].m = {reajuste:{env,canal,resp}, adicional:{…}, simulacao:{…}}.
    Registros antigos (um só envio para tudo) são lidos assim, sem regravar nada: enviado até 01/12 do ano anterior
@@ -7063,11 +7066,11 @@ function vComunic(){
     return `<button type="button" class="chip${r.resp==='aceitou'?' ok':''}" data-act="coModIr" data-m="${m}" title="Abrir ${CO_MODELOS[m].nome}" style="font-size:12px;cursor:pointer;border:1px solid var(--border);${ok?'':'opacity:.75'}"><b>${CO_MODELOS[m].nome}</b>&nbsp;${ok?'enviado '+dBR(r.env).slice(0,5):'não enviado'}${r.resp?' · '+esc(R?R[1].toLowerCase():r.resp):''}</button>`};
   const coNomeM=m=>m==='reajuste'?`Reajuste ${ano}`:m==='adicional'?`Adicional ${ano-1}`:CO_MODELOS[m].nome;
   const coCelM=(x,m)=>{if(!x.mods[m])return `<td class="muted" style="font-size:12px" title="Não se aplica a este cliente">—</td>`;const r=x.st[m],R=CO_RESP.find(z=>z[0]===(r.resp||''));
-    return `<td><input type="date" data-coenv="${esc(x.c.id)}" data-comod="${m}" value="${esc(r.env||'')}" style="width:122px;padding:4px 4px" aria-label="${coNomeM(m)} enviado em, ${esc(x.c.nome)}"><div style="font-size:12px"><button type="button" class="linkbtn" data-act="coModIr" data-m="${m}" style="background:none;border:0;padding:0;cursor:pointer;color:${r.resp==='aceitou'?'var(--ok, #1a7f37)':'var(--muted)'}">${r.resp?esc(R?R[1]:r.resp):(r.env?'sem resposta':'não enviado')}</button></div></td>`};
+    return `<td><input type="date" data-coenv="${esc(x.c.id)}" data-comod="${m}" value="${esc(r.env||'')}" style="width:122px;padding:4px 4px" aria-label="${coNomeM(m)} enviado em, ${esc(x.c.nome)}"><div style="font-size:12px;margin-top:4px">${r.env?`<select data-coresp="${esc(x.c.id)}" data-comod="${m}" aria-label="Resposta ao ${coNomeM(m)}, ${esc(x.c.nome)}" style="width:122px;padding:3px 4px;font-size:12px;${r.resp==='aceitou'?'color:var(--ok, #1a7f37);font-weight:600':''}">${CO_RESP.map(([v,n])=>`<option value="${v}"${(r.resp||'')===v?' selected':''}>${n}</option>`).join('')}</select>`:'<span class="muted">não enviado</span>'}</div></td>`};
   const marc=new Set(S.coMarc||[]),todosMarc=V.length&&V.every(x=>marc.has(x.c.id));
   const tag=(ok,t)=>ok?`<span class="chip ok" style="font-size:12px">${t}</span>`:'';
   const rows=V.map(x=>{const r=um?x.st[mod]:{};const dm=um?` data-comod="${mod}"`:'';return `<tr>
-    <td class="l"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-comarc="${esc(x.c.id)}"${marc.has(x.c.id)?' checked':''} aria-label="Marcar ${esc(x.c.nome)}"><span><span class="lname">${esc(x.c.nome)}</span><div class="muted" style="font-size:12px">${esc(x.regime)}</div></span></label></td>
+    <td class="l"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-comarc="${esc(x.c.id)}"${marc.has(x.c.id)?' checked':''} aria-label="Marcar ${esc(x.c.nome)}"><span><span class="lname">${esc(x.c.nome)}</span><div class="muted" style="font-size:12px">${esc(x.regime)}${x.novato?` · entrou em ${mesAno(x.ent)}: 1º adicional em dez/${ano}`:''}</div></span></label></td>
     ${um?`<td class="l" style="max-width:120px">${tag(x.mods.reajuste,'Reajuste')} ${tag(x.mods.adicional,'Adicional')} ${tag(x.mods.simulacao,'Simulação')}${x.modo!=='sim'?`<div class="muted" style="font-size:12px">${x.modo==='pac'?'pacote até '+mesAno(x.pac):'sem reajuste'}</div>`:''}</td>`:''}
     <td style="white-space:nowrap">${brl2(x.atual)}${x.mods.reajuste?` → <b>${brl2(x.novo)}</b>`:''}${x.temAd?`<div class="muted" style="font-size:12px">adicional ${ano-1}: ${brl2(x.adVal)}</div>`:''}</td>
     ${um?'':Object.keys(CO_MODELOS).map(m=>coCelM(x,m)).join('')}
@@ -7093,7 +7096,7 @@ function vComunic(){
   </div>
   ${sel?`<p class="hint" style="margin:10px 0 0">Mostrando só os ${sel.size} cliente(s) vindos do Ajuste anual. <button class="btn small" data-act="coTodos">Mostrar todos</button></p>`:''}
   <p class="hint" style="margin:10px 0 0">Reajuste só para quem tem ajuste em ${ano}; adicional e simulação só para quem tem "Cobra 13º" marcado (MEI começa sem). Parcelar ou diluir o adicional só se o cliente pedir. As datas, canais e respostas ficam na área que só o administrador lê.</p>
-  ${um?'':'<p class="hint" style="margin:6px 0 0">Combine os filtros: por exemplo, Adicional "Enviado" e Reajuste "Não enviado". Marque a data de envio direto na coluna de cada comunicado; para canal e resposta, clique no texto abaixo da data.</p>'}</div>
+  ${um?'':'<p class="hint" style="margin:6px 0 0">Combine os filtros: por exemplo, Adicional "Enviado" e Reajuste "Não enviado". Marque a data de envio direto na coluna de cada comunicado; a resposta (aceitou, negociando, contestou) fica logo abaixo da data. O canal fica no filtro do modelo.</p>'}</div>
   <div class="tscroll"><table><thead><tr><th class="l"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-act="coMarcTodos"${todosMarc?' checked':''} aria-label="Marcar todos">Cliente (${V.length})</label></th>${um?'<th class="l">Comunicados</th>':''}<th>Honorário</th>${um?'<th>Enviado em</th><th>Canal</th><th>Resposta</th>':Object.keys(CO_MODELOS).map(m=>`<th>${coNomeM(m)}<div class="muted" style="font-size:11px;font-weight:400">enviado em</div></th>`).join('')}<th></th></tr></thead>
   <tbody>${rows||'<tr><td colspan="7" class="l muted">Nenhum cliente com esses filtros.</td></tr>'}</tbody></table></div>`;
 }
@@ -9093,6 +9096,10 @@ function desfazParcelamento(id){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act="parcelarMov"],[data-act="desfazParc"]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();
   document.querySelectorAll('details[open]').forEach(d=>d.open=false);
   if(b.dataset.act==='parcelarMov')openParcelar(b.dataset.id);else desfazParcelamento(b.dataset.id)},true);
+
+/* DATA DIGITADA (dez/2026): o Chrome dispara "change" a cada pedaço digitado numa data (ex.: ano 0002 ao digitar o 1º dígito).
+   Enquanto o ano não estiver completo, ignora o evento: nada grava e a tela não redesenha, então dá para digitar a data inteira. */
+main.addEventListener('change',e=>{const t=e.target;if(!t||t.type!=='date'||!t.value)return;const y=+t.value.slice(0,4);if(y<1990||y>2100){e.stopImmediatePropagation()}},true);
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
