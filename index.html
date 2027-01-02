@@ -9366,6 +9366,41 @@ document.addEventListener('toggle',ev=>{if(S.tab==='meudia'&&ev.target.matches&&
 /* atualiza a tela do Meu Dia quando os dados mudam, sem atrapalhar quem está digitando */
 MD_OUVIR.push(()=>{if(S.tab!=='meudia')return;const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;render()});
 setInterval(()=>{if(S.tab!=='meudia')return;const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;if(document.querySelector('dialog[open],#mdPop'))return;render()},60000);
+
+/* ================= MEU DIA 5: visão semanal (segunda a domingo), totais, média por dia trabalhado e CSV ================= */
+function mdSegunda(dia){const [y,m,d]=dia.split('-').map(Number);const w=new Date(Date.UTC(y,m-1,d)).getUTCDay();return mdAddDia(dia,-((w+6)%7))}
+const MD_DSEM=['seg','ter','qua','qui','sex','sáb','dom'];
+function mdSemana(dia){const s=mdSegunda(dia),hoje=mdHoje();const dias=Array.from({length:7},(_,i)=>mdAddDia(s,i));
+  const L=dias.map(d=>d>hoje?{dia:d,futuro:true,disp:0,tar:0,fora:0,pausa:0,nPausa:0,jornada:0,cronoFora:0}:mdResumo(d));
+  const T=L.reduce((t,x)=>{for(const k of ['disp','tar','fora','pausa','nPausa','jornada','cronoFora'])t[k]+=x[k]||0;return t},{disp:0,tar:0,fora:0,pausa:0,nPausa:0,jornada:0,cronoFora:0});
+  const trab=L.filter(x=>x.disp>=1).length;return{ini:s,fim:dias[6],L,T,trab,media:trab?T.disp/trab:0,mediaTar:trab?T.tar/trab:0}}
+function vMeuDiaSemana(dia){const W=mdSemana(dia),hoje=mdHoje();
+  const row=x=>`<tr${x.dia===hoje?' style="font-weight:600"':''}><td class="l">${MD_DSEM[W.L.indexOf(x)]} ${dBR(x.dia).slice(0,5)}</td>${x.futuro?'<td colspan="5" class="muted">—</td>':`<td>${x.disp?mdFmtMin(x.disp):'—'}</td><td>${x.tar?mdFmtMin(x.tar):'—'}</td><td>${x.fora?mdFmtMin(x.fora):'—'}</td><td>${x.pausa?mdFmtMin(x.pausa):'—'}</td><td>${x.jornada?`${mdFmtMin(x.jornada)}<div class="muted" style="font-size:11px;font-weight:400">${mdHora(x.ini)}–${mdHora(x.fim)}</div>`:'—'}</td>`}</tr>`;
+  const kpi=(t,v,s)=>`<div class="kpi"><h3>${t}</h3><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  return `<div class="kpis md-kpis">
+    ${kpi('Disponível na semana',mdFmtMin(W.T.disp),`${dBR(W.ini).slice(0,5)} a ${dBR(W.fim).slice(0,5)}`)}${kpi('Em tarefa',mdFmtMin(W.T.tar),W.T.disp?Math.round(W.T.tar/W.T.disp*100)+'% do disponível':'')}
+    ${kpi('Média por dia trabalhado',mdFmtMin(W.media),`${W.trab} dia${W.trab===1?'':'s'} com tempo disponível`)}${kpi('Pausas',mdFmtMin(W.T.pausa),W.T.nPausa?`${W.T.nPausa} pausa${W.T.nPausa>1?'s':''}`:'')}</div>
+  <div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0">Semana de ${dBR(W.ini).slice(0,5)} a ${dBR(W.fim)}</h3><button type="button" class="btn small" data-mdcsv>Exportar CSV</button></div>
+  <div class="tscroll"><table><thead><tr><th class="l">Dia</th><th>Disponível</th><th>Em tarefa</th><th>Fora de tarefa</th><th>Pausas</th><th>Jornada bruta</th></tr></thead>
+  <tbody>${W.L.map(row).join('')}</tbody><tfoot><tr style="font-weight:700"><td class="l">Total</td><td>${mdFmtMin(W.T.disp)}</td><td>${mdFmtMin(W.T.tar)}</td><td>${mdFmtMin(W.T.fora)}</td><td>${mdFmtMin(W.T.pausa)}</td><td>${mdFmtMin(W.T.jornada)}</td></tr>
+  <tr class="muted"><td class="l">Média por dia trabalhado</td><td>${mdFmtMin(W.media)}</td><td>${mdFmtMin(W.mediaTar)}</td><td>${W.trab?mdFmtMin(W.T.fora/W.trab):'—'}</td><td>${W.trab?mdFmtMin(W.T.pausa/W.trab):'—'}</td><td>${W.trab?mdFmtMin(W.T.jornada/W.trab):'—'}</td></tr></tfoot></table></div>
+  <p class="hint" style="margin-top:8px">Clique em um dia para ver e ajustar a linha do tempo dele. A média considera só os dias com tempo disponível.</p></div>`}
+function mdCSV(dia){const W=mdSemana(dia),n=m=>String(Math.round(m)),hm=m=>{m=Math.round(m);return `${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`};
+  const cab=['Dia','Data','Início','Fim','Disponível (min)','Disponível (h:mm)','Em tarefa (min)','Fora de tarefa (min)','Pausas (min)','Nº de pausas','Jornada bruta (min)','Cronômetro fora do disponível (min)'];
+  const L=W.L.filter(x=>!x.futuro).map((x,i)=>[MD_DSEM[W.L.indexOf(x)],dBR(x.dia),x.ini?mdHora(x.ini):'',x.fim?mdHora(x.fim):'',n(x.disp),hm(x.disp),n(x.tar),n(x.fora),n(x.pausa),String(x.nPausa),n(x.jornada),n(x.cronoFora)]);
+  L.push(['Total','','','',n(W.T.disp),hm(W.T.disp),n(W.T.tar),n(W.T.fora),n(W.T.pausa),String(W.T.nPausa),n(W.T.jornada),n(W.T.cronoFora)]);
+  L.push(['Média por dia trabalhado',String(W.trab)+' dia(s)','','',n(W.media),hm(W.media),n(W.mediaTar),W.trab?n(W.T.fora/W.trab):'',W.trab?n(W.T.pausa/W.trab):'','',W.trab?n(W.T.jornada/W.trab):'','']);
+  /* períodos da semana, um por linha */
+  L.push([]);L.push(['Períodos','Data','Início','Fim','Estado','Minutos','Motivo']);
+  for(const x of W.L)if(!x.futuro)for(const y of x.X)L.push(['',dBR(x.dia),mdHora(y.i),y.s.fim?mdHora(y.f):'em andamento',MD_EST[y.s.e].n,n((y.f-y.i)/6e4),y.s.mot||'']);
+  const q=v=>/[;"\n]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':v;
+  return '\ufeff'+[cab,...L].map(r=>r.map(v=>q(String(v??''))).join(';')).join('\r\n')}
+document.addEventListener('click',ev=>{if(S.tab!=='meudia')return;const t=ev.target.closest('[data-mdcsv],tr[data-mddiaclick]');if(!t||!main.contains(t))return;
+  if(t.hasAttribute('data-mdcsv')){const W=mdSemana(S.mdDiaSel||mdHoje());baixar(`Meu Dia - semana ${W.ini} a ${W.fim}.csv`,new Blob([mdCSV(S.mdDiaSel||mdHoje())],{type:'text/csv;charset=utf-8'}));return}
+  if(t.dataset.mddiaclick){S.mdModo='dia';S.mdDiaSel=t.dataset.mddiaclick;render()}});
+/* cada linha da semana abre o dia */
+RENDER_DEPOIS.push(()=>{if(S.tab!=='meudia'||(S.mdModo||'dia')!=='semana')return;const W=mdSemana(S.mdDiaSel||mdHoje());
+  main.querySelectorAll('.tscroll tbody tr').forEach((tr,i)=>{const x=W.L[i];if(x&&!x.futuro){tr.dataset.mddiaclick=x.dia;tr.style.cursor='pointer';tr.title='Ver a linha do tempo deste dia'}})});
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
