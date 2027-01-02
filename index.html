@@ -9100,6 +9100,72 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act="parce
 /* DATA DIGITADA (dez/2026): o Chrome dispara "change" a cada pedaço digitado numa data (ex.: ano 0002 ao digitar o 1º dígito).
    Enquanto o ano não estiver completo, ignora o evento: nada grava e a tela não redesenha, então dá para digitar a data inteira. */
 main.addEventListener('change',e=>{const t=e.target;if(!t||t.type!=='date'||!t.value)return;const y=+t.value.slice(0,4);if(y<1990||y>2100){e.stopImmediatePropagation()}},true);
+
+/* ================= MEU DIA 1 (jan/2027): dados do controle pessoal de disponibilidade =================
+   Cada usuário tem os próprios documentos em meudia/{uid}/meses/{AAAA-MM} = {segs:[{id,e:'disp'|'pausa',ini,fim,mot?,auto?}], avisos:[…]}.
+   "Encerrado" = nenhum segmento aberto. Horários guardados em ISO (UTC) e mostrados no fuso America/Campo_Grande.
+   Não mexe no cronômetro das tarefas: só lê os tempos que já existem. Entra no backup (arquivo, Drive e cópias internas). */
+const MD={uid:null,meses:{},pronto:false,erro:null,tm:{},tentou:false};
+const MD_TZ='America/Campo_Grande';
+const mdFmt=new Intl.DateTimeFormat('en-CA',{timeZone:MD_TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+function mdParts(ms){const o={};for(const p of mdFmt.formatToParts(new Date(ms)))o[p.type]=p.value;return o}
+const mdDia=ms=>{const p=mdParts(ms);return `${p.year}-${p.month}-${p.day}`};
+const mdHora=ms=>{const p=mdParts(ms);return `${p.hour}:${p.minute}`};
+/* dia 'AAAA-MM-DD' + hora 'HH:MM' no fuso de Campo Grande -> milissegundos */
+function mdMs(dia,hora){const [y,m,d]=dia.split('-').map(Number),[hh,mi]=(hora||'00:00').split(':').map(Number);const alvo=Date.UTC(y,m-1,d,hh,mi);
+  let t=alvo;for(let i=0;i<3;i++){const p=mdParts(t);t+=alvo-Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute)}return t}
+const mdHoje=()=>mdDia(Date.now());
+const mdAddDia=(dia,n)=>{const [y,m,d]=dia.split('-').map(Number);const x=new Date(Date.UTC(y,m-1,d+n));return x.toISOString().slice(0,10)};
+const mdPath=ym=>`meudia/${MD.uid}/meses/${ym}`;
+const mdDoc=ym=>MD.meses[ym]||(MD.meses[ym]={segs:[]});
+const mdYm=s=>mdDia(+new Date(s.ini)).slice(0,7);
+function mdTodos(){return Object.values(MD.meses).flatMap(d=>d.segs||[])}
+function mdAberto(){return mdTodos().find(s=>!s.fim)||null}
+function mdAcharDoc(id){for(const [ym,d] of Object.entries(MD.meses)){const i=(d.segs||[]).findIndex(s=>s.id===id);if(i>=0)return{ym,d,i,s:d.segs[i]}}return null}
+const mdFmtMin=m=>{m=Math.max(0,Math.round(m));const h=Math.floor(m/60),r=m%60;return h?`${h}h${String(r).padStart(2,'0')}`:`${r} min`};
+function mdSalvar(ym){
+  if(!MD.uid||store.mode!=='db'||!store.db)return;
+  const key=mdPath(ym);clearTimeout(MD.tm[key]);
+  MD.tm[key]=setTimeout(()=>{delete MD.tm[key];
+    const d=MD.meses[ym];if(!d)return;(d.segs||[]).sort((a,b)=>String(a.ini).localeCompare(String(b.ini)));
+    const data=JSON.parse(JSON.stringify(d)),base=lastJson[key];lastJson[key]=JSON.stringify(data);
+    setStatus('Salvando…');outboxPut(key,data,base);
+    const tentar=n=>store.db.doc(key).set(data).catch(e=>{if(n<4)return new Promise(r=>setTimeout(r,1500*(n+1))).then(()=>tentar(n+1));throw e});
+    chains[key]=(chains[key]||Promise.resolve()).then(()=>tentar(0)).then(()=>{outboxDel(key,data);setStatus(outboxN()?'Salvando…':'Tudo salvo');avisoNaoSalvo()})
+      .catch(e=>{setStatus('Falha ao salvar');avisoNaoSalvo(e)});
+  },400);
+}
+const MD_OUVIR=[];const mdAvisar=()=>MD_OUVIR.forEach(f=>{try{f()}catch(e){console.error(e)}});
+async function mdIniciar(){
+  if(MD.tentou)return;MD.tentou=true;
+  try{const u=window.JMC&&window.JMC.use?await window.JMC.use('user'):null;MD.uid=u&&u.id?await u.id():null}catch(e){MD.uid=null}
+  if(!MD.uid||store.mode!=='db'){MD.erro='sem-banco';mdAvisar();return}
+  const col=`meudia/${MD.uid}/meses`;
+  const usa=(id,v)=>{if(v&&Array.isArray(v.segs)){MD.meses[id]=v;lastJson[mdPath(id)]=JSON.stringify(v)}};
+  try{const q=await store.db.collection(col).get();q.docs.forEach(d=>usa(d.id,d.data()));MD.pronto=true}
+  catch(e){MD.erro=(e&&e.code)||'erro';mdAvisar();return}
+  /* alterações feitas neste aparelho que ainda não chegaram ao banco têm prioridade */
+  try{for(const [k,x] of Object.entries(outboxAll()))if(k.startsWith(col+'/')&&x&&x.data&&Array.isArray(x.data.segs))MD.meses[k.slice(col.length+1)]=JSON.parse(JSON.stringify(x.data))}catch(e){}
+  try{store.db.collection(col).onSnapshot(q=>{let mud=false;for(const d of q.docs){const k=mdPath(d.id);if(MD.tm[k]||outboxAll()[k])continue;const v=d.data(),j=JSON.stringify(v);if(v&&Array.isArray(v.segs)&&lastJson[k]!==j){MD.meses[d.id]=v;lastJson[k]=j;mud=true}}if(mud)mdAvisar()},()=>{})}catch(e){}
+  mdAvisar();
+}
+setInterval(()=>{if(!MD.tentou&&store.mode==='db')mdIniciar()},1000);
+/* backup: arquivo baixado e Drive (montarBackupJSON), cópias internas (snapshotDB) e restauração (aplicarDados) */
+{const _m=montarBackupJSON;montarBackupJSON=function(){const j=_m();
+  try{if(!MD.uid||!Object.keys(MD.meses).length)return j;const o=JSON.parse(j);o.dados=o.dados||{};o.dados.meudia={};
+    for(const [ym,d] of Object.entries(MD.meses))o.dados.meudia[`${MD.uid}/meses/${ym}`]=JSON.parse(JSON.stringify(d));
+    o.resumo=o.resumo||{};o.resumo.meudia=Object.values(MD.meses).reduce((s,d)=>s+(d.segs||[]).length,0);return JSON.stringify(o)}catch(e){return j}}}
+{const _s=snapshotDB;snapshotDB=async function(rotulo){const ok=await _s(rotulo);
+  if(ok&&MD.uid&&store.mode==='db')for(const [ym,d] of Object.entries(MD.meses)){
+    await store.db.doc(`backups/${rotulo}/docs/meudia~${MD.uid}~${ym}`).set({col:'meudia',id:`${MD.uid}/meses/${ym}`,dados:JSON.parse(JSON.stringify(d))});await new Promise(r=>setTimeout(r,120))}
+  return ok}}
+{const _a=aplicarDados;aplicarDados=function(dados){_a(dados);
+  try{const M=dados&&dados.meudia;if(!M||!MD.uid)return;let n=0;
+    for(const [id,d] of Object.entries(M)){const p=id.split('/');if(p[0]!==MD.uid||p[1]!=='meses'||!/^\d{4}-\d{2}$/.test(p[2])||!d||!Array.isArray(d.segs))continue; /* só os do próprio usuário */
+      MD.meses[p[2]]=JSON.parse(JSON.stringify(d));mdSalvar(p[2]);n++}
+    if(n)mdAvisar()}catch(e){console.error(e)}}}
+/* fechamento automático na virada do dia: definido na etapa 3 */
+let mdVirada=()=>false;
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
