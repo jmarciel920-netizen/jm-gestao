@@ -9233,6 +9233,20 @@ MD_OUVIR.push(()=>{mdBotao();mdPopDesenha()});
 RENDER_DEPOIS.push(()=>{try{mdBotao()}catch(e){}});
 setInterval(()=>{try{mdVirada();mdBotao()}catch(e){}},30000);
 mdBotao();
+
+/* ================= MEU DIA 3: virada do dia — segmento esquecido aberto fecha às 23:59 do próprio dia, com aviso no dia seguinte ================= */
+mdVirada=function(){
+  if(!MD.pronto)return false;const hoje=mdHoje();let mud=false;
+  for(const s of mdTodos()){if(s.fim)continue;const d=mdDia(+new Date(s.ini));if(d>=hoje)continue;
+    s.fim=new Date(mdMs(d,'23:59')+59000).toISOString();s.auto=true;const ym=d.slice(0,7),doc=mdDoc(ym);
+    (doc.avisos=doc.avisos||[]).push({dia:d,e:s.e,seg:s.id,em:new Date().toISOString()});mdSalvar(ym);mud=true}
+  if(mud)mdAvisar();return mud};
+function mdAvisosPend(){const L=[];for(const [ym,d] of Object.entries(MD.meses))for(const a of d.avisos||[])if(!a.visto)L.push({ym,a});return L.sort((x,y)=>x.a.dia.localeCompare(y.a.dia))}
+function mdAvisoVisto(seg){for(const {ym,a} of mdAvisosPend())if(!seg||a.seg===seg){a.visto=new Date().toISOString();mdSalvar(ym)}mdAvisar()}
+let _mdAvToast='';
+MD_OUVIR.push(()=>{const L=mdAvisosPend();if(!L.length)return;const k=L.map(x=>x.a.seg).join();if(k===_mdAvToast)return;_mdAvToast=k;
+  const x=L[L.length-1].a;toast(`Meu Dia: ${dBR(x.dia)} ficou "${MD_EST[x.e].n}" aberto e foi fechado às 23:59. Confira em Meu Dia.`)});
+MD_OUVIR.push(()=>mdVirada());
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
