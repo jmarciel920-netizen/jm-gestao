@@ -9166,6 +9166,73 @@ setInterval(()=>{if(!MD.tentou&&store.mode==='db')mdIniciar()},1000);
     if(n)mdAvisar()}catch(e){console.error(e)}}}
 /* fechamento automático na virada do dia: definido na etapa 3 */
 let mdVirada=()=>false;
+
+/* ================= MEU DIA 2: botão de estado na barra superior (sempre visível) ================= */
+const MD_EST={disp:{n:'Disponível',c:'#15803d',bg:'rgba(22,163,74,.12)'},pausa:{n:'Pausa',c:'#b45309',bg:'rgba(217,119,6,.14)'},enc:{n:'Encerrado',c:'#64748b',bg:'rgba(100,116,139,.12)'}};
+function mdEstado(){const a=mdAberto();return a?a.e:'enc'}
+/* segmentos de um dia, recortados ao dia e com o aberto contando até agora */
+function mdSegsDia(dia){const a=mdMs(dia,'00:00'),b=mdMs(mdAddDia(dia,1),'00:00'),now=Date.now();
+  return mdTodos().map(s=>({s,i:Math.max(a,+new Date(s.ini)),f:Math.min(b,s.fim?+new Date(s.fim):now)})).filter(x=>x.f>x.i).sort((x,y)=>x.i-y.i)}
+function mdTotDia(dia,e){return mdSegsDia(dia).filter(x=>!e||x.s.e===e).reduce((t,x)=>t+(x.f-x.i),0)/60000}
+function mdTrocar(e,mot){
+  if(!MD.pronto){toast(MD.erro==='sem-banco'?'Meu Dia precisa da ligação com o banco.':'Meu Dia ainda não carregou. Tente de novo em instantes.');return}
+  mdVirada();const agora=Date.now(),ab=mdAberto();
+  if(ab&&ab.e===e&&!mot)return;if(!ab&&e==='enc')return;
+  const yms=new Set(),iso=new Date(agora).toISOString();
+  if(ab){ab.fim=iso;if(+new Date(ab.fim)<+new Date(ab.ini))ab.fim=ab.ini;yms.add(mdYm(ab))}
+  if(e!=='enc'){const s={id:uid('md'),e,ini:iso,fim:null};if(mot&&mot.trim())s.mot=mot.trim().slice(0,120);const ym=mdDia(agora).slice(0,7);mdDoc(ym).segs.push(s);yms.add(ym)}
+  yms.forEach(mdSalvar);mdAvisar();
+  toast(e==='enc'?`Dia encerrado. Disponível hoje: ${mdFmtMin(mdTotDia(mdHoje(),'disp'))}.`:`${MD_EST[e].n} desde ${mdHora(agora)}.`);
+}
+(()=>{const st=document.createElement('style');st.textContent=`
+  .md-btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--border,var(--line));background:var(--md-bg);color:var(--md-c);font:600 13px/1 inherit;cursor:pointer;white-space:nowrap}
+  .md-btn .md-dot{width:9px;height:9px;border-radius:50%;background:var(--md-c);flex:none}
+  .md-btn[data-e="disp"] .md-dot{box-shadow:0 0 0 3px rgba(22,163,74,.25)}
+  .md-btn .md-tot{font-weight:500;opacity:.85}
+  #mdPop{position:fixed;z-index:60;top:64px;right:12px;width:min(340px,calc(100vw - 16px));background:var(--card);color:var(--text);border:1px solid var(--border,var(--line));border-radius:14px;box-shadow:0 16px 40px rgba(15,23,42,.22);padding:14px}
+  #mdPop .md-opts{display:grid;gap:8px;margin:10px 0}
+  #mdPop .md-opt{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--border,var(--line));background:transparent;color:inherit;font:600 15px/1 inherit;cursor:pointer;text-align:left}
+  #mdPop .md-opt[aria-pressed="true"]{outline:2px solid var(--md-c);background:var(--md-bg)}
+  #mdPop .md-opt .md-dot{width:12px;height:12px;border-radius:50%;background:var(--md-c)}
+  #mdPop input{width:100%;font-size:16px}
+  @media (max-width:768px){.md-btn{height:40px;padding:0 10px}.md-btn .md-tot,.md-btn .md-lbl{display:none}#mdPop{top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));right:8px}}`;document.head.appendChild(st)})();
+const mdCores=(el,e)=>{el.style.setProperty('--md-c',MD_EST[e].c);el.style.setProperty('--md-bg',MD_EST[e].bg)};
+function mdBotao(){
+  let b=document.getElementById('mdBtn');
+  if(!b){const alvo=document.querySelector('.hdr #selo')||document.querySelector('.hdr .qnovo');if(!alvo)return;
+    b=document.createElement('button');b.type='button';b.id='mdBtn';b.className='md-btn';b.setAttribute('aria-haspopup','dialog');
+    alvo.parentElement.insertBefore(b,alvo);b.addEventListener('click',ev=>{ev.stopPropagation();mdPopAlterna()})}
+  const e=mdEstado(),ab=mdAberto(),dec=ab?(Date.now()-new Date(ab.ini))/60000:0,tot=MD.pronto?mdTotDia(mdHoje(),'disp'):0;
+  b.dataset.e=e;mdCores(b,e);
+  b.innerHTML=`<span class="md-dot"></span><span class="md-lbl">${MD_EST[e].n}</span>${ab?`<span class="md-dec">${mdFmtMin(dec)}</span>`:''}${MD.pronto?`<span class="md-tot">· dia ${mdFmtMin(tot)}</span>`:''}`;
+  b.title=`Meu Dia: ${MD_EST[e].n}${ab?` há ${mdFmtMin(dec)}`:''}. Disponível hoje: ${mdFmtMin(tot)}. Toque para trocar.`;
+  b.setAttribute('aria-label',b.title);
+}
+function mdPopFecha(){const p=document.getElementById('mdPop');if(p)p.remove();const b=document.getElementById('mdBtn');if(b)b.setAttribute('aria-expanded','false')}
+function mdPopAlterna(){if(document.getElementById('mdPop')){mdPopFecha();return}mdPopAbre()}
+function mdPopAbre(){
+  const p=document.createElement('div');p.id='mdPop';p.setAttribute('role','dialog');p.setAttribute('aria-label','Meu Dia: trocar estado');document.body.appendChild(p);
+  const b=document.getElementById('mdBtn');if(b)b.setAttribute('aria-expanded','true');mdPopDesenha();
+  setTimeout(()=>{const f=p.querySelector('.md-opt[aria-pressed="false"]');f&&f.focus()},30);
+}
+function mdPopDesenha(){const p=document.getElementById('mdPop');if(!p)return;const e=mdEstado(),ab=mdAberto(),hoje=mdHoje();
+  const tot=mdTotDia(hoje,'disp'),pau=mdTotDia(hoje,'pausa');
+  p.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:start;gap:8px"><div><b>Meu Dia</b><div class="muted" style="font-size:13px;margin-top:2px">${MD_EST[e].n}${ab?` desde ${mdHora(+new Date(ab.ini))}`:''} · disponível hoje ${mdFmtMin(tot)}${pau>=1?` · pausas ${mdFmtMin(pau)}`:''}</div></div><button type="button" class="x" data-mdfecha aria-label="Fechar">×</button></div>
+    ${!MD.pronto?`<p class="hint" style="margin-top:10px">${MD.erro?'Não foi possível abrir o Meu Dia agora ('+esc(MD.erro)+').':'Carregando…'}</p>`:`
+    <div class="md-opts">${['disp','pausa','enc'].map(k=>`<button type="button" class="md-opt" data-mdir="${k}" aria-pressed="${k===e}" style="--md-c:${MD_EST[k].c};--md-bg:${MD_EST[k].bg}"><span class="md-dot"></span>${k==='enc'?'Encerrar o dia':MD_EST[k].n}${k===e?'<span class="muted" style="margin-left:auto;font-weight:400;font-size:12px">agora</span>':''}</button>`).join('')}</div>
+    <input type="text" id="mdMot" maxlength="120" placeholder="Motivo (opcional), ex.: almoço, banco, reunião" aria-label="Motivo (opcional)">`}
+    <div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" class="btn small" data-mdver>Ver meu dia</button></div>`;
+  p.onclick=ev=>{ev.stopPropagation();const o=ev.target.closest('[data-mdir]');
+    if(o){const m=(p.querySelector('#mdMot')||{}).value||'';mdTrocar(o.dataset.mdir,m);mdPopFecha();return}
+    if(ev.target.closest('[data-mdfecha]')){mdPopFecha();return}
+    if(ev.target.closest('[data-mdver]')){mdPopFecha();S.tab='meudia';savePrefs();render();window.scrollTo(0,0)}};
+}
+document.addEventListener('click',ev=>{const p=document.getElementById('mdPop');if(p&&!p.contains(ev.target)&&ev.target.id!=='mdBtn')mdPopFecha()});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&document.getElementById('mdPop'))mdPopFecha()});
+MD_OUVIR.push(()=>{mdBotao();mdPopDesenha()});
+RENDER_DEPOIS.push(()=>{try{mdBotao()}catch(e){}});
+setInterval(()=>{try{mdVirada();mdBotao()}catch(e){}},30000);
+mdBotao();
 </script><script type="text/plain" id="jmloader">(async()=>{
   /* sistema único: o dono vê tudo; quem foi convidado entra no modo equipe (sem valores) */
   const main=document.querySelector('main');
